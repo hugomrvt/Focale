@@ -1,0 +1,34 @@
+# Local builds and release artifacts
+/.focale.*/
+/.package.*/
+/Focale.app/
+/Distribution/
+/.build/
+/DerivedData/
+*.mlmodelc/
+*.dmg
+*.pkg
+*.zip
+.DS_Store
+__pycache__/
+.env
+.env.*
+*.p12
+*.key
+*.pem
+
+# Keep personal photos, test exports and review notes local.
+/Portraits/
+/Review/
+/.omc/
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.[pP][nN][gG]
+*.[hH][eE][iI][cC]
+*.tif
+*.tiff
+*.dng
+*.webp
+*.html
+!/Docs/Images/*.jpg
+!/Docs/Images/*.png
