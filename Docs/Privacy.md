@@ -1,0 +1,19 @@
+# Focale for Mac privacy policy
+
+Effective December 21, 2026
+
+Focale processes photos on your Mac. Hugo Mourlevat, the developer of Focale, does not collect, sell or share personal data through the app. Focale has no accounts, advertising, tracking or analytics.
+
+## Photos and edits
+
+Focale reads the files you select. Subject detection, depth estimation, masking and upscaling run on your Mac. Focale does not upload photos, image metadata or masks. Unsaved edits are discarded when you close the editing session.
+
+Exports are saved where you choose. You can delete them in Finder. If you choose a folder synced by iCloud or another provider, that service handles your files under its own privacy policy.
+
+## Preferences
+
+Focale keeps favorite presets and saved styles, including their names and settings, in local app preferences until you remove them. Click the heart again to remove a favorite. Use My Styles → Delete Style to remove a saved style. Saved styles do not contain your photos.
+
+## Support and privacy questions
+
+Contact Hugo Mourlevat at https://github.com/hugomrvt/Focale/issues. GitHub issues are public. Use a sample image and leave out personal details, file paths and private photos. GitHub handles information you choose to post under its own privacy policy.
