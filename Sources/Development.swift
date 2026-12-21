@@ -23,6 +23,12 @@ struct Development: Codable, Equatable, Sendable {
     }
 
     func applying(_ recipe: PhotoRecipe) -> Self {
+        if recipe == .afterglow {
+            // This full look also supplies manual adjustments, as in the web demo.
+            return Self(
+                camera: recipe.camera, film: recipe.film, intensity: 85, contrast: 18, highlights: -22, shadows: 12,
+                temperature: 28, tint: 12, vignette: 24, grain: 17, halation: 54)
+        }
         var next = self
         next.camera = recipe.camera
         next.film = recipe.film

@@ -14,6 +14,12 @@ Exports are saved where you choose. You can delete them in Finder. If you choose
 
 Focale keeps favorite presets and saved styles, including their names and settings, in local app preferences until you remove them. Click the heart again to remove a favorite. Use My Styles → Delete Style to remove a saved style. Saved styles do not contain your photos.
 
+Focale also remembers whether you have seen the welcome animation and unlocked the hidden look.
+
+## Direct-download updates
+
+When you choose **Check for Updates…** in the direct-download edition, Focale requests the update feed from GitHub Releases. If you choose to download an update, GitHub serves the installer. Those requests do not include your photos or editing data.
+
 ## Support and privacy questions
 
 Contact Hugo Mourlevat at https://github.com/hugomrvt/Focale/issues. GitHub issues are public. Use a sample image and leave out personal details, file paths and private photos. GitHub handles information you choose to post under its own privacy policy.

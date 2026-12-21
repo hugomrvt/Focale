@@ -130,10 +130,11 @@ struct EngineTests {
         let batch = await BatchExport.run(
             files: files, directory: folder, settings: settings, options: ExportOptions(jpeg: false), reference: source,
             referenceEngine: engine
-        ) { index, name in
+        ) { index, name, saved in
             precondition(files[index - 1].lastPathComponent == name)
+            precondition(saved == [0, 1, 1, 2][index - 1])
         }
-        precondition(batch.exported == 3 && batch.failures.count == 1 && !batch.cancelled)
+        precondition(batch.exported == 3 && batch.exportedReference && batch.failures.count == 1 && !batch.cancelled)
         precondition((try? Data(contentsOf: existing)) == sentinel)
         func output(_ name: String) -> CGImage {
             let file = folder.appendingPathComponent(name + ".png")
@@ -142,15 +143,25 @@ struct EngineTests {
         precondition(contrast(output("rotation - Portrait 2"), 0.8) > 60)
         precondition(contrast(output("rotation - Portrait 3"), 0.8) > 60)
         precondition(contrast(output("hard - Portrait"), 0.8) < 20)
+        var flashOnly = settings
+        flashOnly.portraitEnabled = false
+        flashOnly.development.flash = 60
+        let flash = await BatchExport.run(
+            files: [source], directory: folder, settings: flashOnly, options: ExportOptions(jpeg: false),
+            reference: source, referenceEngine: engine
+        ) { _, _, _ in }
+        precondition(flash.exported == 1 && flash.fallbacks == 0 && flash.flashFallbacks == 1)
         let cancelled = await Task {
             await BatchExport.run(
-                files: [source, other], directory: folder, settings: settings, options: ExportOptions(jpeg: true)
+                files: [source, other], directory: folder, settings: settings, options: ExportOptions(jpeg: true),
+                reference: other
             ) {
-                index, _ in
+                index, _, _ in
                 if index == 2 { withUnsafeCurrentTask { $0?.cancel() } }
             }
         }.value
         precondition(cancelled.exported == 1 && cancelled.cancelled && cancelled.failures.isEmpty)
+        precondition(!cancelled.exportedReference)
         let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         precondition(!names.contains("hard - Portrait.jpg") && !names.contains { $0.hasPrefix(".focale-") })
         print("OK • batch export, duplicates, partial failure, reference image, and cancellation")
@@ -173,11 +184,28 @@ struct EngineTests {
         }
         precondition(dropped.standardizedFileURL == source.standardizedFileURL)
         editor.load([dropped])
+        precondition(editor.openingPhoto && editor.busy == "Opening photo…")
         try await settle()
+        precondition(!editor.openingPhoto && !editor.hasUnexportedEdits)
+        precondition(editor.mayLeave("Test") { preconditionFailure("Clean photo") })
         try await checkLivePreview(editor)
         guard let engine = editor.engine else { preconditionFailure("Photo failed to load") }
         precondition(editor.loadingImage == nil && editor.depthAvailable && !editor.depthLoading)
+        editor.beginGesture()
+        editor.adjustments.aperture = 4
+        precondition(editor.hasUnexportedEdits && !editor.canUndo)
+        var asked = false
+        editor.load([source]) {
+            asked = true
+            return false
+        }
+        precondition(asked && editor.engine === engine && editor.busy == nil && editor.adjustments.aperture == 4)
+        precondition(editor.undoTitle == "Undo Aperture")
+        editor.undo()
+        precondition(!editor.hasUnexportedEdits && editor.canRedo)
+        precondition(editor.redoTitle == "Redo Aperture")
         let current = editor.adjustments
+        try await checkViewerFocus(editor)
         editor.mode = .original
         editor.focus(CGPoint(x: 0.1, y: 0.1))
         precondition(editor.adjustments == current && !editor.canUndo)
@@ -195,6 +223,7 @@ struct EngineTests {
         precondition(editor.image?.dataProvider?.data == field.dataProvider?.data && !editor.canUndo)
         editor.showBlur = false
         editor.mode = .portrait
+        try await settle()
         editor.adjustments.radial = true
         editor.focus(CGPoint(x: 0.35, y: 0.66))
         let start = editor.adjustments
@@ -209,11 +238,27 @@ struct EngineTests {
         precondition(editor.adjustments == start && editor.canRedo)
         editor.redo()
         precondition(editor.adjustments.highlights == 100)
+        await editor.pending?.value
+        let lastEdited = editor.image
         editor.mode = .mask
         editor.tool = .sharp
+        precondition(editor.isPreparingMask && editor.image === lastEdited)
+        editor.paint(at: .zero)
+        precondition(editor.adjustments.strokes.isEmpty)
+        try await settle()
+        precondition(!editor.isPreparingMask)
+        editor.adjustments.framing = Framing(ratio: .free, turns: 1, width: 10)
+        try await settle()
+        editor.undo()
+        precondition(editor.isPreparingMask)
+        editor.paint(at: .zero)
+        precondition(editor.adjustments.strokes.isEmpty)
+        try await settle()
         editor.paint(at: CGPoint(x: 0.22, y: 0.3))
         editor.paint(at: CGPoint(x: 0.75, y: 0.3))
+        precondition(!editor.canUndo && !editor.canRedo)
         editor.endGesture()
+        precondition(editor.undoTitle == "Undo Brush Stroke")
         editor.undo()
         precondition(editor.adjustments.strokes.isEmpty)
         editor.redo()
@@ -238,18 +283,19 @@ struct EngineTests {
         precondition(
             editor.image?.height == 1500 && editor.saved == target
                 && FileManager.default.fileExists(atPath: target.path))
+        precondition(!editor.hasUnexportedEdits && editor.canUndo)
         editor.zoom = 2
         editor.reset()
         try await settle()
         precondition(editor.engine === engine && editor.zoom == 2 && editor.mode == .portrait)
         precondition(editor.adjustments == Adjustments(radial: !editor.automatic))
         editor.undo()
-        precondition(editor.adjustments.strokes.count == 1)
+        precondition(editor.adjustments.strokes.count == 1 && !editor.hasUnexportedEdits)
         editor.redo()
         await editor.pending?.value
         precondition(editor.adjustments.strokes.isEmpty)
         let invalid = source.deletingLastPathComponent().appendingPathComponent("absent.jpg")
-        editor.load([invalid, source])
+        editor.load([invalid, source]) { preconditionFailure("Reset cleared edits") }
         try await settle()
         precondition(editor.file == source && editor.batch.count == 2 && !editor.canUndo && !editor.canRedo)
         editor.adjustments.framing = Framing(ratio: .square, turns: 1)
@@ -284,13 +330,17 @@ struct EngineTests {
         editor.save(to: interrupted)
         precondition(editor.canStop)
         editor.stopExport()
+        precondition(editor.isStopping && editor.busy == "Stopping…")
+        precondition(!editor.mayLeave("Test") { preconditionFailure("Stop still pending") })
         try await settle()
+        precondition(editor.exportStopped)
         precondition(
             !editor.canStop && editor.saved == nil && !FileManager.default.fileExists(atPath: interrupted.path))
+        precondition(editor.hasUnexportedEdits)
         editor.options = ExportOptions(scale: .custom, longEdge: 0)
         editor.exportBatch()
-        precondition(editor.error != nil && editor.busy == nil)
-        editor.error = nil
+        precondition(editor.error == nil && editor.busy == nil && editor.exportValidationRequest > 0)
+        testExportFeedback(editor)
         let other = source.deletingLastPathComponent().appendingPathComponent("second.tiff")
         try FileManager.default.copyItem(at: source, to: other)
         let hard = other.appendingPathExtension("hard")
@@ -298,23 +348,47 @@ struct EngineTests {
         try FileManager.default.linkItem(at: other, to: hard)
         try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: other)
         let original = try Data(contentsOf: other)
-        editor.load([source, other])
+        editor.load([source, other]) { true }
         try await settle()
         editor.options = ExportOptions(jpeg: false)
+        editor.adjustments.development.exposure = 0.3
         for destination in [other, hard, symlink] {
             editor.save(to: destination)
             for _ in 0..<500 where editor.busy != nil { try await Task.sleep(for: .milliseconds(20)) }
             precondition(editor.busy == nil && editor.error != nil && editor.saved == nil)
+            precondition(editor.canRetryExport)
+            precondition(editor.hasUnexportedEdits)
             precondition((try? Data(contentsOf: destination)) == original)
             editor.error = nil
         }
+        // “Export Without Depth” produces a different snapshot while analysis is pending.
+        var fallback = editor.adjustments
+        fallback.depthEnabled = false
+        fallback.flashUsesDepth = false
+        editor.save(to: target, using: fallback)
+        try await settle()
+        precondition(editor.saved == target && editor.hasUnexportedEdits && editor.savedWithoutDepth)
         editor.save(to: target)
         try await settle()
-        precondition(editor.saved == target)
+        precondition(editor.saved == target && !editor.hasUnexportedEdits)
         print("OK • single export protects other originals in the batch and their links")
-        editor.load([invalid])
+        editor.adjustments.development.exposure = 0.4
+        editor.load([invalid]) { true }
         for _ in 0..<500 where editor.busy != nil { try await Task.sleep(for: .milliseconds(20)) }
         precondition(editor.file == source && editor.error != nil && editor.loadingImage == nil)
+        precondition(editor.error?.contains(invalid.lastPathComponent) == true && !editor.openingPhoto)
+        precondition(editor.hasUnexportedEdits && editor.adjustments.development.exposure == 0.4)
+        editor.error = nil
+        editor.undo()
+        precondition(!editor.hasUnexportedEdits)
+        editor.redo()
+        editor.startBatch([other], to: source.deletingLastPathComponent())
+        try await settle()
+        precondition(editor.hasUnexportedEdits)
+        editor.startBatch([invalid, source], to: source.deletingLastPathComponent())
+        try await settle()
+        precondition(!editor.hasUnexportedEdits)
+        print("OK • discard confirmation, canceled and failed operations, undo and partial batch export")
         print("OK • open, 100 adjustments, comparison with and without a profile, export, undo, and reset")
     }
 

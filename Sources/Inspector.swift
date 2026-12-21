@@ -7,31 +7,51 @@ private enum StudioTab: String, CaseIterable {
     case export = "Export"
 }
 
+// Window-local, including while the inspector is hidden. Nothing here changes photo history.
+@MainActor @Observable final class InspectorSession {
+    var adjustmentGroups: [String: Bool] = [:]
+    var curveInput = 2
+    var printMaterials = false
+    var printLight = false
+    var onlyFavorites = false
+    var showContours = false
+    var showBokeh = false
+    var deletedStyle: (style: SavedStyle, index: Int)?
+    @ObservationIgnored var focusedExportRequest = 0
+    @ObservationIgnored fileprivate var anchors: [StudioTab: UnitPoint] = [:]
+}
+
 struct Inspector: View {
     @ObservedObject var editor: Editor
     let automatic: Bool
+    @Bindable var session: InspectorSession
     @AppStorage("Focale.personalStyles") private var savedData = Data()
+    @AppStorage(SecretCode.preference) private var rollUnlocked = false
     @SceneStorage("Focale.inspectorTab") private var tab = StudioTab.styles
     @State private var naming = false
     @State private var newName = ""
-    @State private var showContours = false
-    @State private var showBokeh = false
+    @State private var confirmingAfterglow = false
 
-    private var styles: [SavedStyle] {
-        (try? JSONDecoder().decode([SavedStyle].self, from: savedData)) ?? []
-    }
+    private var styles: [SavedStyle]? { SavedStyle.library(from: savedData) }
 
     private var name: String { newName.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var duplicate: Bool {
-        (SavedStyle.presets + styles).contains { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+    private func duplicate(_ name: String) -> Bool {
+        PhotoRecipe.afterglow.name.localizedCaseInsensitiveCompare(name) == .orderedSame
+            || (SavedStyle.presets + (styles ?? [])).contains {
+                $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame
+            }
     }
 
     var body: some View {
+        let page: StudioTab? = editor.mode == .mask || editor.mode == .original ? nil : tab
         VStack(spacing: 0) {
-            if editor.mode != .original && editor.mode != .mask {
+            if page != nil {
                 VStack(spacing: 12) {
                     Picker("Tools", selection: $tab) {
-                        ForEach(StudioTab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        ForEach(StudioTab.allCases, id: \.self) { tool in
+                            Text(tool == .corrections ? "Adjust" : tool.rawValue)
+                                .accessibilityLabel(tool.rawValue).tag(tool)
+                        }
                     }.labelsHidden().pickerStyle(.segmented).controlSize(.small)
                         .frame(maxWidth: .infinity)
                     HStack(spacing: 10) {
@@ -46,6 +66,16 @@ struct Inspector: View {
                         .labelStyle(.iconOnly).buttonStyle(.borderless)
                         .help("Reset all adjustments (⇧⌘R)")
                     }.padding(.horizontal, 4)
+                    if let deleted = session.deletedStyle {
+                        HStack(spacing: 5) {
+                            Text("Style deleted ·")
+                            Button("Restore") { restore(deleted.style, at: deleted.index) }
+                                .buttonStyle(.link)
+                                .accessibilityLabel("Restore \(deleted.style.name)")
+                                .help("Restore \(deleted.style.name)")
+                            Spacer(minLength: 0)
+                        }.font(.callout).padding(.horizontal, 4)
+                    }
                     if editor.showClipping && tab != .corrections {
                         HStack {
                             Text("Clipping indicators").foregroundStyle(.secondary)
@@ -58,6 +88,47 @@ struct Inspector: View {
                 }.padding(14)
                 Divider()
             }
+            pane(page).id(page)
+            if page != nil {
+                Divider()
+                StudioOutputBar(editor: editor, showingExport: tab == .export) { tab = .export }
+                    .padding(.horizontal, 18).padding(.vertical, 12)
+            }
+        }
+        .frame(width: 300)
+        .background(.regularMaterial)
+        .onChange(of: editor.exportValidationRequest, initial: true) {
+            if editor.exportValidationRequest != session.focusedExportRequest {
+                tab = .export
+            }
+        }
+        .alert("Apply Afterglow 400?", isPresented: $confirmingAfterglow) {
+            Button("Apply Full Look") {
+                editor.mode = .portrait
+                editor.adjustments.development = editor.adjustments.development.applying(.afterglow)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Full look · replaces adjustments and print")
+        }
+        .alert("Save Style", isPresented: $naming) {
+            TextField("Style name", text: $newName)
+            Button("Save") { persist { $0.append(SavedStyle(name, from: editor.adjustments)) } }
+                .disabled(name.isEmpty || duplicate(name) || name.count > 40 || name.contains(where: \.isNewline))
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                duplicate(name)
+                    ? "A style with this name already exists."
+                    : name.count > 40
+                        ? "Use up to 40 characters."
+                        : "A style saves the look and portrait settings. Each photo keeps its own crop, mask, and focus point."
+            )
+        }
+    }
+
+    private func pane(_ page: StudioTab?) -> some View {
+        ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if editor.mode == .mask {
@@ -72,46 +143,50 @@ struct Inspector: View {
                     } else {
                         switch tab {
                         case .styles:
-                            StudioStyles(editor: editor)
+                            StudioStyles(editor: editor, session: session) { confirmingAfterglow = true }
                         case .corrections:
-                            StudioControls(editor: editor)
+                            StudioControls(editor: editor, session: session)
                         case .portrait:
                             portraitControls
                         case .export:
-                            StudioExport(editor: editor)
+                            StudioExport(editor: editor, session: session, scroll: reader)
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 18).padding(.vertical, 14)
+                .onGeometryChange(for: CGFloat.self) { content in
+                    guard let viewport = content.bounds(of: .scrollView), content.size.height > viewport.height
+                    else { return 0 }
+                    return min(1, max(0, viewport.minY / (content.size.height - viewport.height)))
+                } action: { fraction in
+                    if let page { session.anchors[page] = UnitPoint(x: 0.5, y: fraction) }
+                }
             }
-            .id(tab)
-            if editor.mode != .mask && editor.mode != .original {
-                Divider()
-                StudioOutputBar(editor: editor, showingExport: tab == .export) { tab = .export }
-                    .padding(.horizontal, 18).padding(.vertical, 12)
-            }
-        }
-        .frame(width: 300)
-        .background(.regularMaterial)
-        .alert("Save Style", isPresented: $naming) {
-            TextField("Style name", text: $newName)
-            Button("Save") { persist(styles + [SavedStyle(name, from: editor.adjustments)]) }
-                .disabled(name.isEmpty || duplicate || name.count > 40 || name.contains(where: \.isNewline))
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(
-                duplicate
-                    ? "A style with this name already exists."
-                    : name.count > 40
-                        ? "Use up to 40 characters."
-                        : "A style saves the look and portrait settings. Each photo keeps its own crop, mask, and focus point."
-            )
+            .defaultScrollAnchor(page.flatMap { session.anchors[$0] } ?? .top)
         }
     }
 
-    private func persist(_ list: [SavedStyle]) {
-        do { savedData = try JSONEncoder().encode(list) } catch {
+    private func restore(_ style: SavedStyle, at index: Int) {
+        guard !duplicate(style.name) else {
+            editor.error = "A style named “\(style.name)” already exists. Your library is unchanged."
+            return
+        }
+        persist { $0.insert(style, at: min(index, $0.count)) }
+    }
+
+    private func persist(
+        keeping deleted: (style: SavedStyle, index: Int)? = nil, _ edit: (inout [SavedStyle]) -> Void
+    ) {
+        guard var list = styles else {
+            editor.error = "Focale couldn’t read your saved styles. Your existing data is unchanged."
+            return
+        }
+        edit(&list)
+        do {
+            savedData = try JSONEncoder().encode(list)
+            session.deletedStyle = deleted
+        } catch {
             editor.error = "Couldn’t save styles."
         }
     }
@@ -121,7 +196,12 @@ struct Inspector: View {
             ForEach(SavedStyle.presets, id: \.name) { style in
                 Button(style.name) { apply(style) }
             }
-            if !styles.isEmpty {
+            if rollUnlocked {
+                Section(PhotoRecipe.afterglow.family) {
+                    Button("\(PhotoRecipe.afterglow.name)…") { confirmingAfterglow = true }
+                }
+            }
+            if let styles, !styles.isEmpty {
                 Section("My Styles") {
                     ForEach(styles, id: \.name) { style in
                         Button(style.name) { apply(style) }
@@ -129,14 +209,21 @@ struct Inspector: View {
                 }
             }
             Divider()
-            Button("Save Style…") {
-                newName = ""
-                naming = true
+            if styles == nil {
+                Text("Saved styles unavailable")
+            } else {
+                Button("Save Style…") {
+                    newName = ""
+                    naming = true
+                }
             }
-            if !styles.isEmpty {
+            if let styles, !styles.isEmpty {
                 Menu("Delete Style") {
                     ForEach(styles, id: \.name) { style in
-                        Button(style.name, role: .destructive) { persist(styles.filter { $0.name != style.name }) }
+                        Button(style.name, role: .destructive) {
+                            guard let index = self.styles?.firstIndex(of: style) else { return }
+                            persist(keeping: (style, index)) { $0.remove(at: index) }
+                        }
                     }
                 }
             }
@@ -165,8 +252,12 @@ struct Inspector: View {
             Button("Turn On Blur") { editor.adjustments.portraitEnabled = true }
             Divider()
         }
+        if !editor.depthAvailable && !editor.depthLoading && editor.adjustments.needsExportDepth {
+            Button("Retry Analysis", action: editor.retryDepth)
+                .buttonStyle(.link).frame(maxWidth: .infinity, alignment: .leading)
+        }
         DisclosureGroup(
-            editor.adjustments.portraitEnabled ? "Bokeh and Background" : "Background", isExpanded: $showBokeh
+            editor.adjustments.portraitEnabled ? "Bokeh and Background" : "Background", isExpanded: $session.showBokeh
         ) {
             VStack(spacing: 12) {
                 if editor.adjustments.portraitEnabled {
@@ -203,10 +294,6 @@ struct Inspector: View {
             if editor.adjustments.depthEnabled {
                 slider("Progression", \.progression, 0...100)
                     .help("At 0%, blur is uniform. Increase this value for more separation between depths.")
-                if !editor.depthAvailable && !editor.depthLoading {
-                    Button("Retry Analysis", action: editor.retryDepth)
-                        .buttonStyle(.link).frame(maxWidth: .infinity, alignment: .leading)
-                }
             }
         }
     }
@@ -235,7 +322,7 @@ struct Inspector: View {
             if editor.painting {
                 VStack(alignment: .leading, spacing: 4) {
                     StudioSlider(label: "Brush Size", value: $editor.brushSize, range: 1...25, reset: 6)
-                    Text("Hold ⌥ as you paint to reverse the brush.")
+                    Text("Hold ⌥ when starting a stroke to reverse the brush.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -275,7 +362,7 @@ struct Inspector: View {
             slider("Radius", \.radius, 5...90)
         }
         Divider()
-        DisclosureGroup("Edges and Foreground", isExpanded: $showContours) {
+        DisclosureGroup("Edges and Foreground", isExpanded: $session.showContours) {
             VStack(spacing: 12) {
                 if !editor.adjustments.radial {
                     slider("Edge Offset", \.edge, -15...15, unit: "")
@@ -340,6 +427,15 @@ struct StudioSlider: View {
             .labelsHidden().accessibilityValue(current)
             .accessibilityAction(named: "Reset") { value = reset }
             .simultaneousGesture(TapGesture(count: 2).onEnded { value = reset })
+            .overlay {
+                GeometryReader { track in
+                    let fraction = (reset - range.lowerBound) / (range.upperBound - range.lowerBound)
+                    Capsule().fill(.secondary)
+                        .frame(width: 1.5, height: 4)
+                        .position(x: 8 + (track.size.width - 16) * fraction, y: track.size.height - 1)
+                }
+                .accessibilityHidden(true).allowsHitTesting(false)
+            }
         }
     }
 }
@@ -381,6 +477,8 @@ private struct Aperture: View {
                             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             .position(x: 9 + span * position(marks[i]), y: 36)
                     }
+                    Capsule().fill(.primary).frame(width: 4, height: 2)
+                        .position(x: 9 + span * position(Adjustments().aperture), y: 26)
                     Capsule().fill(.tint).frame(width: 4, height: 28)
                         .position(x: 9 + span * position(value), y: 14)
                 }.contentShape(Rectangle())
@@ -391,8 +489,7 @@ private struct Aperture: View {
                             .onChanged {
                                 editor.beginGesture()
                                 let x = $0.location.x - 9
-                                let snap = marks.first { abs(span * position($0) - x) < 3 }
-                                set(snap ?? 1.4 * pow(16 / 1.4, x / span))
+                                set(1.4 * pow(16 / 1.4, x / span))
                             }.onEnded { _ in editor.endGesture() })
             }.frame(height: 44)
         }

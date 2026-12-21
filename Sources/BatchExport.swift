@@ -3,9 +3,23 @@ import Foundation
 
 struct BatchResult: Sendable {
     var exported = 0
+    var exportedReference = false
     var fallbacks = 0
+    var flashFallbacks = 0
     var failures: [String] = []
     var cancelled = false
+
+    var report: String {
+        var summary = cancelled ? "Stopped · \(exported) saved" : exported == 0 ? "No files saved" : "\(exported) saved"
+        if !failures.isEmpty { summary += " · \(failures.count) failed" }
+        if fallbacks > 0 { summary += "\nUniform blur without depth · \(fallbacks)" }
+        if flashFallbacks > 0 { summary += "\nMask-based flash without depth · \(flashFallbacks)" }
+        if !failures.isEmpty {
+            summary += "\n\n" + failures.prefix(5).joined(separator: "\n")
+            if failures.count > 5 { summary += "\nAnd \(failures.count - 5) more" }
+        }
+        return summary
+    }
 }
 
 enum BatchExport {
@@ -13,13 +27,13 @@ enum BatchExport {
     static func run(
         files: [URL], directory: URL, settings: Adjustments, options: ExportOptions, reference: URL? = nil,
         referenceEngine: PortraitEngine? = nil,
-        progress: @escaping @MainActor @Sendable (Int, String) -> Void
+        progress: @escaping @MainActor @Sendable (Int, String, Int) -> Void
     ) async -> BatchResult {
         var result = BatchResult()
         for (index, file) in files.enumerated() {
             do {
                 try Task.checkCancellation()
-                await progress(index + 1, file.lastPathComponent)
+                await progress(index + 1, file.lastPathComponent, result.exported)
                 try Task.checkCancellation()
                 let isReference = file.standardizedFileURL == reference?.standardizedFileURL
                 let engine: PortraitEngine
@@ -28,7 +42,7 @@ enum BatchExport {
                     engine = referenceEngine
                 } else {
                     engine = try autoreleasepool { try PortraitEngine(url: file) }
-                    if settings.usesDepth || (settings.flashUsesDepth && settings.development.needsFlash) {
+                    if settings.needsExportDepth {
                         let analysis = await DepthAnalyzer.shared.analyze(url: file, image: engine.original)
                         try Task.checkCancellation()
                         engine.depthMap = analysis.map
@@ -61,19 +75,21 @@ enum BatchExport {
                         let target = directory.appendingPathComponent(stem + suffix + ext)
                         // RENAME_EXCL also protects files created while rendering.
                         if renamex_np(draft.path, target.path, UInt32(RENAME_EXCL)) == 0 { break }
-                        guard errno == EEXIST else { throw CocoaError(.fileWriteUnknown) }
+                        guard errno == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
                         number += 1
                     }
                 }
-                if a.usesDepth && engine.depthMap == nil { result.fallbacks += 1 }
+                if engine.depthMap == nil {
+                    if a.usesDepth { result.fallbacks += 1 }
+                    if a.flashUsesDepth && a.development.needsFlash { result.flashFallbacks += 1 }
+                }
                 result.exported += 1
+                if isReference { result.exportedReference = true }
             } catch is CancellationError {
                 result.cancelled = true
                 break
             } catch {
-                let message =
-                    (error as? LocalizedError)?.errorDescription ?? "Couldn’t write to the selected folder."
-                result.failures.append("\(file.lastPathComponent) — \(message)")
+                result.failures.append("\(file.lastPathComponent) — \(error.localizedDescription)")
             }
         }
         return result

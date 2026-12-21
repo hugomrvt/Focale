@@ -109,6 +109,14 @@ struct PhotoRecipe: Identifiable, Equatable, Sendable {
     let detail: String
     var id: String { camera.rawValue + "-" + film.rawValue }
 
+    static let afterglow = PhotoRecipe(
+        "Afterglow 400", "Secret Roll", .mamiya7, .gold,
+        "Soft amber light, warm halos, and fine grain. Replaces the current look and print.")
+
+    static func collection(unlocked: Bool) -> [PhotoRecipe] {
+        unlocked ? all + [afterglow] : all
+    }
+
     private init(_ name: String, _ family: String, _ camera: CameraProfile, _ film: FilmProfile, _ detail: String) {
         self.name = name
         self.family = family

@@ -1,8 +1,44 @@
 import CoreImage
 import Foundation
 import ImageIO
+import SwiftUI
 
 extension EngineTests {
+    @MainActor
+    private static func checkSecretRoll() {
+        let keys: [KeyEquivalent] = [
+            .upArrow, .upArrow, .downArrow, .downArrow, .leftArrow, .rightArrow, .leftArrow, .rightArrow, "b", "a",
+        ]
+        var code = SecretCode()
+        for key in keys.dropLast() { precondition(!code.accept(key, at: 1)) }
+        precondition(!code.accept("a", at: 5))
+        for key in keys.dropLast() { precondition(!code.accept(key, at: 6)) }
+        precondition(!code.accept("x", at: 6))
+        for key in keys.dropLast() { precondition(!code.accept(key, at: 7)) }
+        precondition(code.accept("a", at: 7))
+        precondition(!code.accept("a", at: 7))
+
+        precondition(PhotoRecipe.collection(unlocked: false) == PhotoRecipe.all)
+        let unlocked = PhotoRecipe.collection(unlocked: true)
+        precondition(unlocked.last == .afterglow && Set(unlocked.map(\.id)).count == 17)
+        let editor = Editor()
+        editor.adjustments = Adjustments(
+            aperture: 6.3, radial: true, strokes: [MaskStroke(sharp: true, diameter: 0.1, points: [.zero])],
+            portraitEnabled: false, development: Development(exposure: 1, printing: PrintLook.holiday.settings),
+            framing: Framing(ratio: .square, turns: 1))
+        let before = editor.adjustments
+        editor.adjustments.development = before.development.applying(.afterglow)
+        var expected = before
+        expected.development = Development(
+            camera: .mamiya7, film: .gold, intensity: 85, contrast: 18, highlights: -22, shadows: 12,
+            temperature: 28, tint: 12, vignette: 24, grain: 17, halation: 54)
+        precondition(editor.adjustments == expected)
+        editor.undo()
+        precondition(editor.adjustments == before)
+        editor.redo()
+        precondition(editor.adjustments == expected)
+    }
+
     @PhotoProcessing
     static func checkStudio(in folder: URL) async throws {
         let size = CGSize(width: 1321, height: 2347)
@@ -108,6 +144,12 @@ extension EngineTests {
             precondition(raw.dataProvider?.data == neutral.dataProvider?.data)
         }
         precondition(distinct.count == 16)
+        await checkSecretRoll()
+        a.development = Development().applying(.afterglow)
+        let afterglow = try engine.render(a)
+        precondition(!distinct.contains(afterglow.dataProvider!.data! as Data))
+        precondition(pixel(afterglow, 0.02, 0.98)[3] == 0)
+        print("OK • secret roll, Afterglow 400, transparency, and undo")
         a.development = Development(camera: .lca, film: .cross, intensity: 0, leak: 32)
         let zero = try engine.render(a)
         a.development = a.development.withoutProfile
@@ -160,7 +202,7 @@ extension EngineTests {
         let result = await BatchExport.run(
             files: [source, copy], directory: folder, settings: restored, options: options,
             reference: source, referenceEngine: engine
-        ) { _, _ in }
+        ) { _, _, _ in }
         precondition(result.exported == 2 && result.failures.isEmpty)
         let url = folder.appendingPathComponent("other - Portrait.png")
         let other = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(url as CFURL, nil)!, 0, nil)!

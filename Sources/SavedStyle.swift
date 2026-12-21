@@ -16,6 +16,11 @@ struct SavedStyle: Codable, Equatable {
     let portraitEnabled: Bool?
     let development: Development?
 
+    static func library(from data: Data) -> [SavedStyle]? {
+        // An unreadable library must never be treated as a new, empty library.
+        data.isEmpty ? [] : try? JSONDecoder().decode([SavedStyle].self, from: data)
+    }
+
     init(_ name: String, from settings: Adjustments) {
         self.name = name
         aperture = settings.aperture

@@ -4,6 +4,8 @@ A native macOS photo editor for portraits, film color and print textures. Open a
 
 **macOS 14+ · Apple silicon and Intel · Swift 6 · MIT**
 
+[Download Focale for Mac](https://github.com/hugomrvt/Focale/releases/latest) · [Try the web demo](https://focale.mrvt.app/) · [Get help](https://focale.mrvt.app/help/)
+
 [Build from source](#build-from-source) · [Editing guide](Docs/Guide.md) · [Tests](Docs/Testing.md) · [Changelog](CHANGELOG.md)
 
 ![Focale in dark mode showing a harbor portrait with the Sage print, a negative frame and a grid of print previews](Docs/Images/editor.png)
@@ -33,7 +35,7 @@ The demonstration portrait is synthetic. Focale produced the three edits and the
 | Workspace | Controls |
 | --- | --- |
 | Styles | 16 camera and film combinations, six film stocks, eight prints, five frames, favorites and saved styles |
-| Adjustments | Histogram, clipping warnings, light and color, five-point luminance curve, crop, detail, optics, film grain, light leaks and direct flash |
+| Adjust | Histogram, clipping warnings, light and color, five-point luminance curve, crop, detail, optics, film grain, light leaks and direct flash |
 | Portrait | Subject or radial focus, depth progression, three bokeh styles, background adjustments and two mask brushes |
 | Export | JPEG or transparent PNG, original size, custom long edge, 2× and 4× upscaling, a detail loupe and batch export |
 
@@ -49,9 +51,13 @@ Use a Mac with full Xcode, a Swift 6 toolchain and the macOS SDK. Select Xcode i
 open ./Focale.app
 ```
 
-The build compiles both bundled Core ML models, produces a universal app and verifies its local signature. The app needs no account, network or Python runtime. If you have an earlier copy of Focale in this folder, move it elsewhere first to keep it. The build replaces recognized local builds after verifying the bundle.
+The first build downloads [Sparkle 2.11.0](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.0) and checks its SHA-256 digest. The build compiles both bundled Core ML models, produces a universal app and verifies its local signature. Editing requires no network, account or Python runtime. If you have an earlier copy of Focale in this folder, move it elsewhere first to keep it. The build replaces recognized local builds after verifying the bundle.
 
-Run `./package.command` to test and create a DMG, PKG, source archive and SHA-256 manifest in `Distribution/`. Check the files from that directory with `shasum -c SHA256-1.1.0.txt`. The app uses ad hoc signing. The installer package is unsigned and these local builds are not notarized. macOS can block downloaded copies.
+Run `./package.command` to test and create a DMG, PKG, source archive and SHA-256 manifest in `Distribution/`. Check the files from that directory with `shasum -a 256 -c SHA256-1.1.1.txt`. By default, the app uses ad hoc signing and the PKG is unsigned. See [release checks](Docs/Testing.md#packaging) for Developer ID distribution.
+
+## Updating Focale
+
+If you have 1.1.0, install 1.1.1 manually once. Open the DMG and drag Focale to Applications, or use the PKG installer. For later releases, choose **Focale → Check for Updates…**. The command checks the signed feed on GitHub Releases. You decide whether to download, install and relaunch. If an update is ready while you are editing, choose **Restart Later**, export your work and use **Focale → Restart to Finish Updating…**.
 
 ## How it works
 
@@ -61,13 +67,13 @@ The same image pipeline serves the preview, loupe and export. The preview uses a
 - [Development](Sources/Development.swift) combines [camera and film responses](Sources/PhotoProfiles.swift), [print color](Sources/PrintLook.swift), [textures](Sources/PrintTextures.swift) and [frames](Sources/PrintFrame.swift).
 - [SuperResolution](Sources/SuperResolution.swift) processes overlapping tiles. [BatchExport](Sources/BatchExport.swift) prepares each photo separately and numbers duplicate output names.
 
-Focale does not upload photos or collect analytics. The app stores saved styles and favorites in local preferences. A folder you choose for export may sync through your own storage provider.
+Focale does not upload photos or collect analytics. The app stores saved styles, favorites and the secret look unlock in local preferences. Manual update requests go to GitHub without photos or editing data. A folder you choose for export may sync through your own storage provider.
 
 ## Feedback and license
 
 Hugo Mourlevat maintains Focale. See [Contributing](CONTRIBUTING.md) for issue reports and the change review process.
 
-Focale code is available under the [MIT License](LICENSE). The bundled models have separate terms.
+Focale code is available under the [MIT License](LICENSE). The update framework ships with its [Sparkle license](https://github.com/sparkle-project/Sparkle/blob/2.11.0/LICENSE) in the app’s Resources directory. The bundled models have separate terms.
 
 | Model | Purpose | Notice |
 | --- | --- | --- |

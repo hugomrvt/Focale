@@ -10,6 +10,8 @@ The [illustrated guide](Guide.md) covers manual masks, print textures, cropping,
 
 ## Common questions
 
+**How do I update?** If you have 1.1.0, install the [latest release](https://github.com/hugomrvt/Focale/releases/latest) manually once. Starting with 1.1.1, the direct-download edition includes **Focale → Check for Updates…**. Export your work before restarting.
+
 **Why is my subject blurry?** Open Portrait and click the subject. If the selection misses a detail, press ⌘4 and paint it back with Sharp.
 
 **Why can’t I export?** Choose a writable folder in the save dialog and use a new file name. For an enlarged image, try a smaller size. Upscaling supports up to 64 megapixels and 16,384 pixels per side.

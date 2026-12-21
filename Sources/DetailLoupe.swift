@@ -1,3 +1,4 @@
+import Accessibility
 import SwiftUI
 
 /// Moving the loupe reuses the full export image to avoid running inference again.
@@ -10,15 +11,19 @@ struct DetailLoupe: View {
     @Environment(\.displayScale) private var scale
     @State private var point = CGPoint(x: 0.5, y: 0.5)
     @State private var inspection: PortraitEngine.Inspection?
-    @State private var crops: (CGImage, CGImage, Bool)?
+    @State private var crops: (selection: Selection, pair: (CGImage, CGImage, Bool))?
     @State private var failure: String?
     private let side: CGFloat = 294
 
     var body: some View {
+        let selection = Selection(point: point, ready: inspection != nil, scale: scale)
         VStack(spacing: 16) {
             HStack {
                 Label("100% Loupe", systemImage: "plus.magnifyingglass").font(.title2.bold())
                 Spacer()
+                if let crops, crops.selection != selection, failure == nil {
+                    Text("Updating…").foregroundStyle(.secondary)
+                }
                 if let size = try? options.target(for: settings.framing.size(for: engine.size)) {
                     Text("\(Int(size.width)) × \(Int(size.height)) px").monospacedDigit().foregroundStyle(.secondary)
                 }
@@ -28,8 +33,8 @@ struct DetailLoupe: View {
                     Text(failure).foregroundStyle(.secondary)
                 } else if let crops {
                     HStack(spacing: 12) {
-                        detail(crops.0, title: crops.2 ? "Faithful" : "Cropped Original")
-                        detail(crops.1, title: crops.2 ? "On-Device AI" : "Edited")
+                        detail(crops.pair.0, title: crops.pair.2 ? "Faithful" : "Cropped Original")
+                        detail(crops.pair.1, title: crops.pair.2 ? "On-Device AI" : "Edited")
                     }
                 } else {
                     ProgressView("Preparing details…")
@@ -38,9 +43,10 @@ struct DetailLoupe: View {
             HStack(spacing: 16) {
                 if failure == nil {
                     navigator
-                    Text(
-                        "Click or drag on the thumbnail to move the loupe. Each image pixel maps to one screen pixel."
-                    )
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Drag or use the arrow keys on the thumbnail. Each image pixel maps to one screen pixel.")
+                        if options.jpeg { Text("Before JPEG compression").fontWeight(.medium) }
+                    }
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer()
                 }
@@ -60,15 +66,18 @@ struct DetailLoupe: View {
                 if !Task.isCancelled { failure = error.localizedDescription }
             }
         }
-        .task(id: Selection(point: point, ready: inspection != nil, scale: scale)) {
-            guard let inspection else { return }
+        .task(id: selection) {
+            guard selection.ready, let inspection else { return }
             do {
-                let length = (side * scale).rounded()
-                let result = try await inspection.detail(at: point, pixels: CGSize(width: length, height: length))
+                let length = (side * selection.scale).rounded()
+                let result = try await inspection.detail(
+                    at: selection.point, pixels: CGSize(width: length, height: length))
                 try Task.checkCancellation()
-                crops = result
+                guard point == selection.point, scale == selection.scale else { return }
+                crops = (selection, result)
             } catch {
-                if !Task.isCancelled { failure = error.localizedDescription }
+                guard !Task.isCancelled, point == selection.point, scale == selection.scale else { return }
+                failure = error.localizedDescription
             }
         }
     }
@@ -104,9 +113,29 @@ struct DetailLoupe: View {
                     point = CGPoint(x: min(1, max(0, $0.location.x / width)), y: min(1, max(0, $0.location.y / height)))
                 }
             )
-            .accessibilityLabel("Detail area")
-            .accessibilityAdjustableAction { direction in
-                point.x = min(1, max(0, point.x + (direction == .increment ? 0.1 : -0.1)))
+            .focusable()
+            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+                switch press.key {
+                case .leftArrow: move(dx: -0.025)
+                case .rightArrow: move(dx: 0.025)
+                case .upArrow: move(dy: -0.025)
+                case .downArrow: move(dy: 0.025)
+                default: return .ignored
+                }
+                return .handled
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Detail area")
+            .accessibilityValue(photoPosition(point))
+            .accessibilityAdjustableAction { direction in
+                move(dx: direction == .increment ? 0.1 : -0.1)
+            }
+            .accessibilityAction(named: "Move up") { move(dy: -0.1, announce: true) }
+            .accessibilityAction(named: "Move down") { move(dy: 0.1, announce: true) }
+    }
+
+    private func move(dx: CGFloat = 0, dy: CGFloat = 0, announce: Bool = false) {
+        point = CGPoint(x: min(1, max(0, point.x + dx)), y: min(1, max(0, point.y + dy)))
+        if announce { AccessibilityNotification.Announcement(photoPosition(point)).post() }
     }
 }

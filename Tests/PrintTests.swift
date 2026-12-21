@@ -79,7 +79,7 @@ extension EngineTests {
 
         let options = ExportOptions(jpeg: false, scale: .double)
         let result = await BatchExport.run(files: [source], directory: folder, settings: restored, options: options) {
-            _, _ in
+            _, _, _ in
         }
         precondition(result.exported == 1 && result.failures.isEmpty)
         let file = folder.appendingPathComponent("print - Portrait.png")

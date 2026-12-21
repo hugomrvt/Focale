@@ -16,12 +16,17 @@ extension CGSize {
 
 struct StudioExport: View {
     @ObservedObject var editor: Editor
+    let session: InspectorSession
+    let scroll: ScrollViewProxy
+    @FocusState private var longEdgeFocused: Bool
+    @AccessibilityFocusState private var longEdgeAccessible: Bool
 
     private var waitingForDepth: Bool {
         editor.depthLoading && (editor.adjustments.usesDepth || editor.adjustments.development.needsFlash)
     }
 
     var body: some View {
+        let size = Result { try editor.options.target(for: editor.displayedSize) }
         VStack(alignment: .leading, spacing: 13) {
             HStack {
                 Label("Format", systemImage: "photo").font(.headline)
@@ -46,16 +51,33 @@ struct StudioExport: View {
                     ForEach(ExportScale.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.labelsHidden().frame(width: 148)
             }
-            if editor.options.scale == .custom {
-                HStack {
-                    Text("Long Edge")
-                    Spacer()
-                    TextField("Pixels", text: longEdgeText)
-                        .accessibilityLabel("Long edge in pixels")
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 84).multilineTextAlignment(.trailing)
-                        .help("Enter 1 to 16384 pixels")
-                    Text("px").foregroundStyle(.secondary)
+            if editor.options.scale == .custom || (try? size.get()) == nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Long Edge")
+                        Spacer()
+                        TextField("Pixels", text: longEdgeText)
+                            .accessibilityLabel("Long edge in pixels")
+                            .focused($longEdgeFocused)
+                            .accessibilityFocused($longEdgeAccessible)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 84).multilineTextAlignment(.trailing)
+                            .help("Enter 1 to 16,384 pixels")
+                        Text("px").foregroundStyle(.secondary)
+                    }
+                    if case .failure(let error) = size {
+                        Label(error.localizedDescription, systemImage: "exclamationmark.triangle")
+                            .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .id("longEdge")
+                .onChange(of: editor.exportValidationRequest, initial: true) { _, request in
+                    guard case .failure(let error) = size else { return }
+                    session.focusedExportRequest = request
+                    scroll.scrollTo("longEdge", anchor: .center)
+                    longEdgeFocused = true
+                    longEdgeAccessible = true
+                    AccessibilityNotification.Announcement(error.localizedDescription).post()
                 }
             }
             HStack {
@@ -74,24 +96,32 @@ struct StudioExport: View {
                 Label("100% Loupe", systemImage: "plus.magnifyingglass")
                     .frame(maxWidth: .infinity)
             }
-            .disabled(waitingForDepth || (try? editor.options.target(for: editor.displayedSize)) == nil)
+            .disabled(waitingForDepth || (try? size.get()) == nil)
             .help("Inspect details at the export size")
             if waitingForDepth {
                 note("The loupe will be available after depth analysis.")
             }
             if editor.batch.count > 1 {
-                note(
-                    "Each photo keeps its own crop, mask, and focus point. Focale sizes each photo separately."
-                )
+                note("Look applies to all photos. Crop, mask and focus stay on the reference.")
             }
         }
     }
 
     private var longEdgeText: Binding<String> {
         Binding(
-            get: { editor.options.longEdge > 0 ? String(editor.options.longEdge) : "" },
+            get: {
+                // An oversized preset stays selected until the user actually edits its long edge.
+                let edge = max(editor.displayedSize.width, editor.displayedSize.height)
+                switch editor.options.scale {
+                case .double: return String(Int(edge * 2))
+                case .quadruple: return String(Int(edge * 4))
+                case .original: return String(Int(edge))
+                case .custom: return editor.options.longEdge > 0 ? String(editor.options.longEdge) : ""
+                }
+            },
             set: { text in
                 let digits = text.filter { !$0.isWhitespace }
+                editor.options.scale = .custom
                 editor.options.longEdge = max(0, Int(digits) ?? 0)
             })
     }
@@ -133,8 +163,7 @@ struct StudioOutputBar: View {
         let size = Result { try editor.options.target(for: editor.displayedSize) }
         VStack(alignment: .leading, spacing: 10) {
             if showingExport {
-                switch size {
-                case .success(let target):
+                if case .success(let target) = size {
                     let megapixels = Double(target.width * target.height / 1_000_000).formatted(
                         .number.locale(Locale(identifier: "en_US")).precision(.fractionLength(1)))
                     HStack {
@@ -143,16 +172,18 @@ struct StudioOutputBar: View {
                         Text("\(megapixels) MP")
                             .foregroundStyle(.secondary)
                     }
-                case .failure(let error):
-                    Label(error.localizedDescription, systemImage: "exclamationmark.triangle")
-                        .font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
                 Button(action: editor.export) {
-                    Label("Export a Copy…", systemImage: "square.and.arrow.up")
-                        .frame(maxWidth: .infinity)
+                    if case .failure = size {
+                        Label("Check Export Size", systemImage: "exclamationmark.triangle")
+                            .frame(maxWidth: .infinity)
+                    } else {
+                        Label("Export a Copy…", systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                    }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled((try? size.get()) == nil)
+                .disabled(editor.waitingForExport)
             } else {
                 Button(action: openExport) {
                     HStack {
@@ -176,7 +207,7 @@ struct StudioOutputBar: View {
                 Button(action: editor.exportBatch) {
                     Label(batchTitle, systemImage: "square.stack").frame(maxWidth: .infinity)
                 }.help("Export a batch with these settings (⇧⌘S)")
-                    .disabled(editor.options.scale == .custom && !(1...16384).contains(editor.options.longEdge))
+                    .disabled(editor.waitingForExport)
             }
         }
     }

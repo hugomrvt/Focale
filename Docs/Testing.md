@@ -15,20 +15,26 @@ The test script runs once with the upscaler missing, compiles the model packages
 
 | Test file | Coverage |
 | --- | --- |
-| [EngineTests](../Tests/EngineTests.swift) | Orientation, masking, transparency, undo, batch cancellation, duplicate names and protection of originals |
+| [EngineTests](../Tests/EngineTests.swift) | Orientation, masking, transparency, undo, unsaved edits, partial and canceled batches, flash fallback, duplicate names and protection of originals |
 | [DepthTests](../Tests/DepthTests.swift) | Embedded and estimated depth, fallback behavior, brush placement and saved styles from older builds |
 | [StudioTests](../Tests/StudioTests.swift) | 16 camera recipes, flash, film color, grain, crop geometry and the loupe |
 | [PrintTests](../Tests/PrintTests.swift) | Eight prints, all frames, stable textures, transparency and saved print settings |
 | [SuperResolutionTests](../Tests/SuperResolutionTests.swift) | Missing models, tile boundaries, odd dimensions, orientation, transparency and size limits |
 | [PreviewTests](../Tests/PreviewTests.swift) | Continuous input, last-value rendering and return to full preview quality |
+| [ViewerFocusTests](../Tests/ViewerFocusTests.swift) | Missed focus, rotated and cropped coordinates, radial recovery and undo |
+| [ExportFeedbackTests](../Tests/ExportFeedbackTests.swift) | Inline correction from both export commands and saved, mixed, failed and stopped batch reports |
 
 ## Manual checks
 
 1. Open the harbor sample and check the boundary between the hair and sky at 100%. Test both subject and radial focus.
 2. Select Sage, compare against No Print and change the frame. Check that the crop and focus stay put. Undo and redo the change.
-3. Switch between light and dark appearance. Check the inspector at its minimum window size, including keyboard navigation.
+3. Switch between light and dark appearance at 820 × 575 and 1080 × 750. Verify all four inspector tabs and keyboard navigation. At either edge of Compare, check the handle stays visible and captions fit their side. Repeat with a narrow crop.
 4. Save a style, reopen the app and reapply it. Try a batch with two files of the same name. Confirm that existing files survive.
 5. Compare enlarged PNG output to the loupe. Inspect fine text, highlights, tile boundaries and any transparent edges. JPEG compression can change pixels.
+6. Edit a photo and try replacing it via Open, Finder and drag and drop. Try ⌘W and ⌘Q too. Choose Keep Editing, then try canceling a save. Check the photo and history. Export a copy and verify that the original command resumes exactly once.
+7. With Reduce Motion enabled, repeat launch, focus, favorite and export. Use VoiceOver to move radial focus and the loupe horizontally and vertically. Check that the receipt waits while hovered or focused.
+8. Try an invalid long edge from ⌘S with the inspector hidden. Check that Export opens at the field. Cancel a queued depth export and check that completing analysis leaves the save panel closed.
+9. With a rotated crop, toggle Mask during a render and attempt a stroke before the new image arrives. Try changing Option mid-stroke. Check the tool indicator and undo history.
 
 ## Packaging
 
@@ -36,4 +42,15 @@ Run `./package.command` in a clean checkout. It runs tests, creates a universal 
 
 The installer targets macOS 14 or newer and installs in Applications. Test the installer separately on a disposable Mac or VM. An architecture check or a Rosetta run alone cannot confirm behavior on physical Intel hardware.
 
-The build uses local ad hoc signing. The PKG is unsigned. There is no Apple notarization step. The CI job runs tests and builds only. Publishing a tag, release or binary is a separate manual decision.
+The default build uses local ad hoc signing with an unsigned PKG. For a distribution build set `FOCALE_APPLICATION_IDENTITY` and `FOCALE_INSTALLER_IDENTITY` to the matching Developer ID identities before running `./package.command`. The first run downloads a pinned, checksum-verified Sparkle SDK. CI tests and builds only.
+
+### Secret look
+
+On the welcome screen press ↑ ↑ ↓ ↓ ← → ← → B A with less than 1.8 seconds between keys. Check that the unlock persists on relaunch and that **Styles → Cameras → Secret Roll** now includes Afterglow 400. Apply it to a cropped portrait, undo and check that masks and framing have not moved. On a fresh profile verify that typing in a style name field cannot unlock it.
+
+### Direct-download updates
+
+1. Keep the three-component system version, increment `CFBundleVersion` for every release and set `FocaleRelease` to the public label. Sparkle compares build numbers. Preserve the update key and bundle identifier across releases.
+2. Notarize both signed installers separately, staple and validate their tickets, then run `zsh Tools/sign-update.sh`. This uses the Sparkle account named after the bundle identifier in the login keychain. It verifies the update image, signs the final DMG and feed with the matching EdDSA key, and refreshes the checksums. Re-run it if the image changes. Never edit a signed feed.
+3. Check `shasum -a 256 -c SHA256-1.1.1.txt` from Distribution. Review the tag, feed, DMG, PKG, source archive and manifest. Publication is a separate manual action. Attach the exact files, including `appcast.xml`, to the corresponding GitHub release before marking it latest.
+4. On a disposable Mac, use **Check for Updates…** from an earlier updater-enabled build. Verify the proposed version, install, relaunch and check again. Confirm the new build reports no update, and no check runs on startup. A missing feed before the first publication is expected.

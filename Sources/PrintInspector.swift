@@ -2,8 +2,8 @@ import SwiftUI
 
 struct PrintInspector: View {
     @ObservedObject var editor: Editor
-    @State private var materials = false
-    @State private var light = false
+    @Bindable var session: InspectorSession
+    @State private var shuffledSeed: Int?
     private var current: PrintSettings { editor.adjustments.development.printSettings }
     private var active: Bool { editor.adjustments.development.printing != nil }
     private var defaults: PrintSettings { current.look?.settings ?? PrintSettings() }
@@ -28,9 +28,9 @@ struct PrintInspector: View {
                     }
                     .labelStyle(.iconOnly).buttonStyle(.borderless)
                     .help(comparing ? "Exit Comparison" : "Compare with and without the print")
-                    Button("Remove") { editor.adjustments.development.printing = nil }
+                    Button("Remove Print") { editor.adjustments.development.printing = nil }
                         .buttonStyle(.link).controlSize(.small)
-                        .help("Remove only the print, textures, and frame")
+                        .help("Remove the entire print, including its textures and frame")
                 }
                 control("Print Intensity", \.intensity)
             }.disabled(!active)
@@ -40,28 +40,43 @@ struct PrintInspector: View {
                 Picker("Frame", selection: $editor.adjustments.development.printSettings.frame) {
                     ForEach(PrintFrame.allCases, id: \.self) { Text($0.name).tag($0) }
                 }.labelsHidden().frame(width: 149)
+                    .help("Choose No Frame to remove only the border")
             }
             if current.frame != .none {
                 control("Frame Width", \.width)
             }
-            DisclosureGroup(isExpanded: $materials) {
+            DisclosureGroup(isExpanded: $session.printMaterials) {
                 VStack(spacing: 10) {
                     control("Print Grain", \.grain)
                     control("Paper", \.paper)
                     control("Dust", \.dust)
                     control("Scratches", \.scratches)
+                    let changed = shuffledSeed == current.seed
                     Button {
-                        editor.adjustments.development.printSettings.seed = (current.seed &+ 1) & 0x7fff
+                        let seed = (current.seed &+ 1) & 0x7fff
+                        editor.adjustments.development.printSettings.seed = seed
+                        shuffledSeed = seed
+                        AccessibilityNotification.Announcement("Texture pattern changed").post()
                     } label: {
-                        Label("Shuffle Pattern", systemImage: "shuffle")
+                        Label(
+                            changed ? "Texture pattern changed" : "Shuffle Pattern",
+                            systemImage: changed ? "checkmark" : "shuffle"
+                        )
+                        .frame(maxWidth: .infinity)
                     }
+                    .accessibilityLabel("Shuffle Pattern")
                     .disabled(current.paper + current.dust + current.scratches == 0)
                     .help("Move fibers, dust, and scratches without changing their intensity")
+                    .task(id: shuffledSeed) {
+                        guard shuffledSeed != nil else { return }
+                        try? await Task.sleep(for: .seconds(2))
+                        if !Task.isCancelled { shuffledSeed = nil }
+                    }
                 }.padding(.top, 8)
             } label: {
                 Label("Grain and Textures", systemImage: "circle.hexagongrid")
             }
-            DisclosureGroup(isExpanded: $light) {
+            DisclosureGroup(isExpanded: $session.printLight) {
                 VStack(spacing: 10) {
                     if current.look != nil { control("Print Color", \.color) }
                     control("Bloom", \.bloom)

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct StudioControls: View {
     @ObservedObject var editor: Editor
+    @Bindable var session: InspectorSession
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
@@ -26,7 +27,7 @@ struct StudioControls: View {
                 adjust("Highlights · Cool / Warm", \.highlightTone)
             }
             group("Luminance Curve", "chart.xyaxis.line") {
-                StudioCurve(editor: editor)
+                StudioCurve(editor: editor, selected: $session.curveInput)
             }
             group("Detail", "viewfinder") {
                 adjust("Sharpness", \.sharpen, 0...100)
@@ -61,10 +62,19 @@ struct StudioControls: View {
         }
     }
 
-    private func group<Content: View>(
-        _ title: String, _ symbol: String, expanded: Bool = false, @ViewBuilder content: () -> Content
+    @ViewBuilder private func group<Content: View>(
+        _ title: String, _ symbol: String, expanded: Bool = false, @ViewBuilder content: @escaping () -> Content
     ) -> some View {
-        StudioGroup(title: title, symbol: symbol, expanded: expanded, content: content())
+        Divider()
+        DisclosureGroup(
+            isExpanded: Binding(
+                get: { session.adjustmentGroups[symbol] ?? expanded },
+                set: { session.adjustmentGroups[symbol] = $0 })
+        ) {
+            VStack(spacing: 10, content: content).padding(.top, 9)
+        } label: {
+            Label(title, systemImage: symbol).font(.headline)
+        }
     }
 
     private func adjust(
@@ -124,25 +134,9 @@ struct StudioControls: View {
     }
 }
 
-private struct StudioGroup<Content: View>: View {
-    let title: String
-    let symbol: String
-    @State var expanded: Bool
-    let content: Content
-
-    var body: some View {
-        Divider()
-        DisclosureGroup(isExpanded: $expanded) {
-            VStack(spacing: 10) { content }.padding(.top, 9)
-        } label: {
-            Label(title, systemImage: symbol).font(.headline)
-        }
-    }
-}
-
 private struct StudioCurve: View {
     @ObservedObject var editor: Editor
-    @State private var selected = 2
+    @Binding var selected: Int
     @GestureState private var dragging = false
 
     private var levels: [Double] {
@@ -176,6 +170,11 @@ private struct StudioCurve: View {
                     grid.move(to: CGPoint(x: 0, y: rect.height))
                     grid.addLine(to: CGPoint(x: rect.width, y: 0))
                     context.stroke(grid, with: .color(.secondary.opacity(0.35)), lineWidth: 0.5)
+                    let neutral = Double(selected) / 4
+                    var tick = Path()
+                    tick.move(to: CGPoint(x: rect.width * neutral - 5, y: rect.height * (1 - neutral)))
+                    tick.addLine(to: CGPoint(x: rect.width * neutral + 5, y: rect.height * (1 - neutral)))
+                    context.stroke(tick, with: .color(.secondary), lineWidth: 2)
                     var response = Path()
                     response.addLines(points)
                     context.stroke(response, with: .color(.accentColor), lineWidth: 2)
