@@ -12,6 +12,7 @@ ditto --norsrc "$temp/sdk/Sparkle.framework" "$framework"
 cp -X "$temp/sdk/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE.txt"
 cp -X Resources/Info.plist "$app/Contents/"
 cp -X LICENSE Resources/Focale.icns "$app/Contents/Resources/"
+ditto --norsrc Resources/Filters "$app/Contents/Resources/Filters"
 for model in Depth SuperResolution; do
   cp -X "Resources/$model-LICENSE.txt" "$app/Contents/Resources/"
   xcrun coremlcompiler compile "Resources/$model.mlpackage" "$app/Contents/Resources"
@@ -49,14 +50,15 @@ function focale_expected_layout() {
       printf '%s\0' Focale.app Focale.app/Contents \
         Focale.app/Contents/{Info.plist,MacOS,MacOS/Focale,Resources,Resources/Focale.icns,_CodeSignature,_CodeSignature/CodeResources} ;;
     4|5|6|7)
-      local skip=(-path Focale.app/Contents/Frameworks -o -path Focale.app/Contents/Resources/Sparkle-LICENSE.txt)
+      local skip=(-path Focale.app/Contents/Resources/Filters -o -path Focale.app/Contents/Frameworks -o -path Focale.app/Contents/Resources/Sparkle-LICENSE.txt)
       if (( previous_build < 7 )); then skip+=(-o -path Focale.app/Contents/Resources/LICENSE); fi
       if (( previous_build == 4 )); then
         skip+=(-o -path Focale.app/Contents/Resources/SuperResolution.mlmodelc
           -o -path Focale.app/Contents/Resources/SuperResolution-LICENSE.txt)
       fi
       (cd "$temp" && find -s Focale.app \( "${skip[@]}" \) -prune -o -print0) ;;
-    8|9|10|11|12|13) (cd "$temp" && find -s Focale.app -print0) ;;
+    8|9|10|11|12|13) (cd "$temp" && find -s Focale.app -path Focale.app/Contents/Resources/Filters -prune -o -print0) ;;
+    14|15) (cd "$temp" && find -s Focale.app -print0) ;;
     *) return 1 ;;
   esac
 }

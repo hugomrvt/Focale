@@ -386,7 +386,7 @@ private struct RecipeTile: View {
                     .overlay(alignment: .topLeading) {
                         if selected {
                             Image(systemName: "checkmark.circle.fill")
-                                .symbolRenderingMode(.palette).foregroundStyle(.white, Color.accentColor)
+                                .symbolRenderingMode(.palette).foregroundStyle(Color.focaleActionText, Color.focaleAccent)
                                 .font(.system(size: 18)).padding(8)
                         }
                     }

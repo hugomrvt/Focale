@@ -9,6 +9,8 @@ struct Welcome: View {
     let dropping: Bool
     let opening: Bool
     let choose: () -> Void
+    let library: () -> Void
+    let cloud: () -> Void
     let openProject: () -> Void
     @AppStorage("Focale.didWelcome") private var didWelcome = false
     @State private var settled = false
@@ -47,17 +49,25 @@ struct Welcome: View {
                     : "A private creative darkroom for your photos."
             )
             .font(.system(size: 16)).foregroundStyle(.secondary).padding(.top, 8)
-            Button {
-                didWelcome = true
-                choose()
-            } label: {
-                Label("Choose Photos…", systemImage: "photo.on.rectangle")
-                    .fontWeight(.medium).padding(.horizontal, 12).padding(.vertical, 3)
+            HStack(spacing: 10) {
+                Button(action: library) {
+                    Label("Import from Photos…", systemImage: "photo.on.rectangle")
+                }
+                .buttonStyle(SourceActionStyle())
+                .keyboardShortcut(.defaultAction)
+                .help("Choose photos from your Apple Photos library (⌥⌘O)")
+                .accessibilityIdentifier("open.library")
+                Button("Open Files…", systemImage: "folder", action: choose)
+                    .help("Open photos in Finder (⌘O)")
+                    .accessibilityIdentifier("open.files")
+                Button("Cloud Drives…", systemImage: "icloud", action: cloud)
+                    .help("Open a photo or pin a folder in iCloud Drive, Dropbox, Box, Google Drive or OneDrive")
+                    .accessibilityIdentifier("open.cloud")
             }
-            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-            .controlSize(.large).padding(.top, 25).keyboardShortcut(.defaultAction)
+            .fontWeight(.medium).controlSize(.large).buttonBorderShape(.capsule)
+            .padding(.top, 25)
             Button("Open Project…", action: openProject)
-                .buttonStyle(.link).padding(.top, 14)
+                .buttonStyle(.plain).foregroundStyle(Color.focaleAccent).padding(.top, 14)
             Text("Drop a photo or .focale project here.").foregroundStyle(.secondary)
                 .font(.callout).padding(.top, 10)
             Spacer()
@@ -70,10 +80,12 @@ struct Welcome: View {
             ZStack {
                 Color(nsColor: .windowBackgroundColor)
                 RadialGradient(
-                    colors: [.orange.opacity(0.12), .clear], center: .init(x: 0.35, y: 0.3),
+                    colors: [Color(red: 1, green: 134 / 255, blue: 40 / 255).opacity(0.13), .clear],
+                    center: .init(x: 0.35, y: 0.3),
                     startRadius: 4, endRadius: 385)
                 RadialGradient(
-                    colors: [.red.opacity(appearance == .dark ? 0.15 : 0.07), .clear],
+                    colors: [Color(red: 212 / 255, green: 28 / 255, blue: 38 / 255)
+                        .opacity(appearance == .dark ? 0.15 : 0.07), .clear],
                     center: .init(x: 0.67, y: 0.45), startRadius: 5, endRadius: 390)
             }.ignoresSafeArea()
         }

@@ -26,7 +26,7 @@ struct PhotoProject: Codable, Sendable {
 
     init(source: URL, digest: Data, adjustments: Adjustments, options: ExportOptions) {
         schemaVersion = 1
-        engineVersion = "1.1.2"
+        engineVersion = "1.2.0"
         originalName = source.lastPathComponent
         originalSHA256 = digest
         // Vision instance IDs belong to one observation. Re-select by the recorded point.
@@ -92,7 +92,7 @@ struct PhotoProject: Codable, Sendable {
     }
 
     private func validate() throws {
-        guard schemaVersion == 1, engineVersion == "1.1.2" else { throw Issue.version }
+        guard schemaVersion == 1, engineVersion == "1.2.0" || (engineVersion == "1.1.2" && adjustments.development.filter == nil) else { throw Issue.version }
         guard !originalName.isEmpty, originalName != ".", originalName != "..",
             !originalName.contains("/"), !originalName.contains("\0"), originalName.utf8.count <= 1024,
             originalSHA256.count == 32

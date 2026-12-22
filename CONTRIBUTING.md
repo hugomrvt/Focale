@@ -4,7 +4,7 @@ Hugo Mourlevat (@hugomrvt) maintains the project. Feedback is welcome through is
 
 ## Report an issue
 
-Use English. Include the Focale build, macOS version, processor family, image dimensions, file type and the smallest sequence that reproduces the problem. A synthetic example is best. Remove names, location data, file paths and personal photos from screenshots and logs.
+Use English. Include the Focale version, macOS version, processor family, image dimensions, file type and the smallest sequence that reproduces the problem. A synthetic example is best. Remove names, location data, file paths and personal photos from screenshots and logs.
 
 ## Change review
 

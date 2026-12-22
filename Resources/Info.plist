@@ -91,11 +91,11 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.1.2</string>
+	<string>1.2.0</string>
 	<key>CFBundleVersion</key>
-	<string>13</string>
+	<string>15</string>
 	<key>FocaleRelease</key>
-	<string>1.1.2</string>
+	<string>1.2.0</string>
 	<key>SUFeedURL</key>
 	<string>https://github.com/hugomrvt/Focale/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>

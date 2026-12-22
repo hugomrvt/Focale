@@ -18,7 +18,11 @@ struct SavedStyle: Codable, Equatable {
 
     static func library(from data: Data) -> [SavedStyle]? {
         // An unreadable library must never be treated as a new, empty library.
-        data.isEmpty ? [] : try? JSONDecoder().decode([SavedStyle].self, from: data)
+        if data.isEmpty { return [] }
+        guard let styles = try? JSONDecoder().decode([SavedStyle].self, from: data),
+            styles.allSatisfy({ $0.development?.filter?.isValid != false })
+        else { return nil }
+        return styles
     }
 
     init(_ name: String, from settings: Adjustments) {

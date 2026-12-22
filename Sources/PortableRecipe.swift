@@ -37,14 +37,14 @@ struct PortableRecipe: Equatable, Sendable {
     func encoded() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-        return try encoder.encode(File(version: 1, style: style))
+        return try encoder.encode(File(version: style.development?.filter == nil ? 1 : 2, style: style))
     }
 
     static func decode(_ data: Data) throws -> Self {
         guard data.count <= byteLimit, let file = try? JSONDecoder().decode(File.self, from: data) else {
             throw RecipeError.invalid
         }
-        guard file.version == 1 else { throw RecipeError.version }
+        guard file.version == (file.style.development?.filter == nil ? 1 : 2) else { throw RecipeError.version }
         let style = file.style
         guard let development = style.development, style.depthEnabled != nil, style.progression != nil,
             style.portraitEnabled != nil
@@ -68,6 +68,7 @@ struct PortableRecipe: Equatable, Sendable {
 
     static func validate(_ settings: Adjustments) throws {
         let d = settings.development
+        if let filter = d.filter, !filter.isValid { throw RecipeError.values }
         let p = d.printSettings
         let signed = [
             d.contrast, d.highlights, d.shadows, d.whites, d.blacks, d.temperature, d.tint,

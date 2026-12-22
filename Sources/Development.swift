@@ -1,5 +1,6 @@
 import CoreImage
 import Foundation
+import os
 
 /// Global adjustments. Background edits and masks are handled separately.
 struct Development: Codable, Equatable, Sendable {
@@ -16,6 +17,7 @@ struct Development: Codable, Equatable, Sendable {
     var bloom = 0.0, halation = 0.0, glare = 0.0, leak = 0.0
     var flash = 0.0, flashDistance = 50.0, flashFalloff = 50.0
     // Build 5 styles omit this field and retain their original rendering.
+    var filter: FilterSelection?
     var printing: PrintSettings?
     var printSettings: PrintSettings {
         get { printing ?? PrintSettings() }
@@ -97,12 +99,12 @@ struct Development: Codable, Equatable, Sendable {
         let isProfile = weight > 0 && (camera != .neutral || film != .neutral)
         // Flash and noise reduction run earlier, so changing only those settings
         // can skip the color lookup table.
-        if !isProfile && !sheet.needsGrade
+        if !isProfile && !sheet.needsGrade && (filter?.intensity ?? 0) == 0
             && withoutProfile
                 == Self(
                     intensity: intensity, noiseReduction: noiseReduction, grainSize: grainSize,
                     grainStructure: grainStructure, flash: flash, flashDistance: flashDistance,
-                    flashFalloff: flashFalloff)
+                    flashFalloff: flashFalloff, filter: filter)
         {
             return image
         }
@@ -115,6 +117,7 @@ struct Development: Codable, Equatable, Sendable {
         if exposure != 0 {
             result = result.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: min(3, max(-3, exposure))])
         }
+        if let filter { result = filter.apply(to: result) }
         result = result.details(texture, radius: 2 * unit)
         result = result.details(clarity + lens.clarity * weight, radius: 11 * unit)
         if lens.sharpness * weight > 0 {
@@ -196,13 +199,13 @@ extension CIImage {
             "CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: input])
     }
 
-    fileprivate func blended(over image: CIImage, mask: CIImage, in rect: CGRect) -> CIImage {
+    func blended(over image: CIImage, mask: CIImage, in rect: CGRect) -> CIImage {
         applyingFilter(
             "CIBlendWithMask", parameters: [kCIInputMaskImageKey: mask, kCIInputBackgroundImageKey: image]
         ).cropped(to: rect)
     }
 
-    fileprivate func adjustRGB(_ gain: Double, bias: Double = 0) -> CIImage {
+    func adjustRGB(_ gain: Double, bias: Double = 0) -> CIImage {
         applyingFilter(
             "CIColorMatrix",
             parameters: [
@@ -225,7 +228,7 @@ extension CIImage {
         ).cropped(to: extent)
     }
 
-    fileprivate func fringes(amount: Double) -> CIImage {
+    func fringes(amount: Double) -> CIImage {
         let zoom = 1 + 0.0048 * amount
         let transform = CGAffineTransform(translationX: extent.midX, y: extent.midY)
             .scaledBy(x: zoom, y: zoom).translatedBy(x: -extent.midX, y: -extent.midY)
@@ -247,7 +250,7 @@ extension CIImage {
     }
 
     /// Build a mask of light sources in linear space. A dark scene never gets a uniform haze.
-    fileprivate func diffused(bloom: Double, halo: Double, veil: Double, scale: Double) -> CIImage {
+    func diffused(bloom: Double, halo: Double, veil: Double, scale: Double) -> CIImage {
         let sources = adjustRGB(2.5, bias: -1.5).applyingFilter("CIColorClamp")
         var result = self
         if bloom > 0 {
@@ -271,7 +274,7 @@ extension CIImage {
         return result
     }
 
-    fileprivate func edgeLight(_ strength: Double, right: Bool) -> CIImage {
+    func edgeLight(_ strength: Double, right: Bool) -> CIImage {
         let rect = extent
         let color = CIColor(red: 1, green: 0.37, blue: 0.07)
         let center = CIVector(x: right ? 1.02 : -0.02, y: right ? 0.73 : 0.34)
@@ -303,7 +306,7 @@ extension CIImage {
         ).applyingFilter("CIAffineTile")
     }()
 
-    fileprivate func grained(_ strength: Double, cellSize: Double, structure: Double) -> CIImage {
+    func grained(_ strength: Double, cellSize: Double, structure: Double) -> CIImage {
         let cell = max(0.4, cellSize)
         // Mix two spatial frequencies before an overlay, which naturally fades
         // in the darkest and lightest zones of a print.
@@ -334,7 +337,22 @@ private struct ColorResponse {
         curve = edit.curve.count == 5 ? edit.curve.map { clamp($0 / 100) } : [0, 0.25, 0.5, 0.75, 1]
     }
 
+    // A strength drag alternates between the preset grade and the user's grade.
+    private static let recent = OSAllocatedUnfairLock(initialState: [(Development, Data)]())
+
     func table() -> Data {
+        var key = edit
+        key.filter = nil
+        if let hit = Self.recent.withLock({ [key] in $0.first { $0.0 == key }?.1 }) { return hit }
+        let data = makeTable()
+        Self.recent.withLock { [key] in
+            if $0.count == 4 { $0.removeFirst() }
+            $0.append((key, data))
+        }
+        return data
+    }
+
+    private func makeTable() -> Data {
         let n = Self.side
         let unit = 1.0 / Double(n - 1)
         var samples = [SIMD4<Float>]()

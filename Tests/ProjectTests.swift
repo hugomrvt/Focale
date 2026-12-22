@@ -43,6 +43,18 @@ func testProjects(source: URL) async throws {
     let resolved = try stored.original(beside: project, selected: nil)
     precondition(resolved == original && stored.adjustments == adjustments && stored.options == options)
     let data = try Data(contentsOf: project)
+    var old = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+    old["engineVersion"] = "1.1.2"
+    try JSONSerialization.data(withJSONObject: old).write(to: other)
+    let legacy = try PhotoProject.read(from: other)
+    precondition(legacy.adjustments == adjustments)
+    var filtered = adjustments
+    filtered.development.filter = FilterSelection(id: "cacao", intensity: 47)
+    let revised = PhotoProject(source: original, digest: stored.originalSHA256, adjustments: filtered, options: options)
+    try revised.write(to: other)
+    let restored = try PhotoProject.read(from: other)
+    precondition(restored.adjustments == filtered)
+    try manager.removeItem(at: other)
     precondition(data.count < 8192 && !String(decoding: data, as: UTF8.self).contains(directory.lastPathComponent))
     editor.load([project])
     try await settle()

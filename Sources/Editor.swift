@@ -12,6 +12,7 @@ enum Comparison: String, CaseIterable {
     case original = "Original"
     case uniform = "Uniform Blur"
     case noProfile = "No Profile or Print"
+    case noFilter = "No Filter"
     case noPrint = "No Print"
 }
 
@@ -43,8 +44,20 @@ struct SecretCode {
     }
 }
 
+// A cloud file can be read long after its picker closes, including during batch export.
+private final class SourceAccess {
+    private let granted: [URL]
+
+    init(_ files: [URL]) {
+        granted = files.filter { $0.startAccessingSecurityScopedResource() }
+    }
+
+    deinit { for file in granted { file.stopAccessingSecurityScopedResource() } }
+}
+
 @MainActor
 final class Editor: ObservableObject {
+    private var sourceAccess: SourceAccess?
     @Published private(set) var engine: PortraitEngine?
     @Published private(set) var image: CGImage?
     @Published private(set) var loadingImage: CGImage?
@@ -72,13 +85,16 @@ final class Editor: ObservableObject {
     }
     @Published private var batchTask: Task<Void, Never>?
     @Published private var saveTask: Task<Void, Never>?
+    @Published private var importTask: Task<Void, Never>?
     @Published private(set) var exportValidationRequest = 0
     @Published private(set) var savedWithoutDepth = false
     @Published var exportStopped = false
-    var canStop: Bool { saveTask != nil || batchTask != nil }
-    var isStopping: Bool { saveTask?.isCancelled == true || batchTask?.isCancelled == true }
+    var canStop: Bool { saveTask != nil || batchTask != nil || importTask != nil }
+    var isStopping: Bool {
+        saveTask?.isCancelled == true || batchTask?.isCancelled == true || importTask?.isCancelled == true
+    }
     @Published private var incoming: [URL] = []
-    var openingPhoto: Bool { openingID != nil || !incoming.isEmpty }
+    var openingPhoto: Bool { openingID != nil || importTask != nil || !incoming.isEmpty }
     private var openTask: Task<Void, Never>?
     @Published private(set) var busy: String?
     @Published var inspectorVisible = true
@@ -145,6 +161,7 @@ final class Editor: ObservableObject {
             if !restoring && gestureStart == nil { remember(oldValue) }
             if !adjustments.portraitEnabled && comparison == .uniform { comparison = .original }
             if adjustments.development.printing == nil && comparison == .noPrint { comparison = .original }
+            if adjustments.development.filter == nil && comparison == .noFilter { comparison = .original }
             if mode == .original { mode = .portrait }
             if gestureStart != nil && gesturePreview != .idle {
                 gesturePreview = .queued
@@ -460,6 +477,51 @@ final class Editor: ObservableObject {
         canChangeView && (mode == .portrait || mode == .split) && !waitingForExport && recipePreview == nil
     }
 
+    private func mayReplacePhoto(
+        _ question: String, confirmDiscard: (@MainActor () -> Bool)?, afterExport: @escaping @MainActor () -> Void
+    ) -> Bool {
+        cancelWaitingExport()
+        endGesture()
+        if let confirmDiscard { return !hasUnexportedEdits || confirmDiscard() }
+        return mayLeave(question, afterExport: afterExport)
+    }
+
+    func importPhotos(_ selection: PhotosImport, into folder: URL, confirmDiscard: (@MainActor () -> Bool)? = nil) {
+        guard selection.count > 0, busy == nil, recipePreview == nil,
+            mayReplacePhoto(
+                "Import from Photos?", confirmDiscard: confirmDiscard,
+                afterExport: { [weak self] in self?.importPhotos(selection, into: folder) })
+        else { return }
+        let currentEdit = adjustments
+        let currentOptions = options
+        busy = "Importing from Photos…"
+        importTask = Task {
+            do {
+                let urls = try await selection.save(in: folder) { number in
+                    if !self.isStopping { self.busy = "Importing photo \(number) of \(selection.count)…" }
+                }
+                importTask = nil
+                busy = nil
+                // Stop or a pending adjustment can arrive just as the folder is committed.
+                guard !Task.isCancelled, adjustments == currentEdit, options == currentOptions else {
+                    if let destination = urls.first?.deletingLastPathComponent() {
+                        error = "Your edit is unchanged. The imported copies are in \(destination.path)."
+                    }
+                    if stagedDepth != nil || needsFinalFrame { update() }
+                    return
+                }
+                load(urls) { true }
+            } catch {
+                importTask = nil
+                busy = nil
+                if !Task.isCancelled {
+                    self.error = "Couldn’t import from Photos.\n\(error.localizedDescription)"
+                }
+                if stagedDepth != nil || needsFinalFrame { update() }
+            }
+        }
+    }
+
     func load(
         _ files: [URL], projectOriginal: URL? = nil, recipe: PortableRecipe? = nil,
         confirmDiscard: (@MainActor () -> Bool)? = nil
@@ -488,19 +550,14 @@ final class Editor: ObservableObject {
             error = "Open one Focale project at a time, separately from photos."
             return
         }
-        cancelWaitingExport()
-        endGesture()
-        if let confirmDiscard {
-            guard !hasUnexportedEdits || confirmDiscard() else { return }
-        } else {
-            guard
-                mayLeave(
-                    project ? "Open another project?" : "Open another photo?",
-                    afterExport: { [weak self] in
-                        self?.load(files, projectOriginal: projectOriginal, recipe: recipe)
-                    })
-            else { return }
-        }
+        guard
+            mayReplacePhoto(
+                project ? "Open another project?" : "Open another photo?", confirmDiscard: confirmDiscard,
+                afterExport: { [weak self] in
+                    self?.load(files, projectOriginal: projectOriginal, recipe: recipe)
+                })
+        else { return }
+        let access = SourceAccess(files + [projectOriginal].compactMap { $0 })
         let id = UUID()
         openingID = id
         let decoded: @Sendable (CGImage) -> Void = { [weak self] preview in
@@ -550,6 +607,7 @@ final class Editor: ObservableObject {
                 )
             },
             done: { reference, photo, automatic, digest, restored, output in
+                self.sourceAccess = access
                 self.openingID = nil
                 self.loadingImage = nil
                 self.analysis?.cancel()
@@ -814,6 +872,7 @@ final class Editor: ObservableObject {
         guard canStop, !isStopping else { return }
         batchTask?.cancel()
         saveTask?.cancel()
+        importTask?.cancel()
         busy = "Stopping…"
     }
 
@@ -1032,7 +1091,6 @@ final class Editor: ObservableObject {
 }
 
 extension Adjustments {
-    var usesDepth: Bool { portraitEnabled && depthEnabled && progression > 0 }
     var needsExportDepth: Bool { usesDepth || (flashUsesDepth && development.needsFlash) }
 }
 
@@ -1050,6 +1108,7 @@ extension PortraitEngine {
             case .original: return (frame, nil, depthMap != nil)
             case .uniform: left.depthEnabled = false
             case .noProfile: left.development = values.development.withoutProfile
+            case .noFilter: left.development.filter = nil
             case .noPrint: left.development.printing = nil
             }
             if left == values { return (frame, frame, depthMap != nil) }

@@ -170,6 +170,9 @@ struct RecipeComparison: View {
                 }
             }
             HStack {
+                if let filter = look.filter {
+                    Text("\(filter.name) · \(Int(filter.intensity))%")
+                }
                 Text(look.camera.name + " · " + look.film.name)
                 Text(
                     recipe.style.portraitEnabled == true ? String(format: "ƒ/%.1f", recipe.style.aperture) : "Blur off")
@@ -217,7 +220,7 @@ struct RecipeComparison: View {
                     .overlay(alignment: .topTrailing) {
                         if selected == slot {
                             Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
-                                .foregroundStyle(.white, Color.accentColor).font(.title2).padding(7)
+                                .foregroundStyle(Color.focaleActionText, Color.focaleAccent).font(.title2).padding(7)
                         }
                     }
                     .contentShape(Rectangle())

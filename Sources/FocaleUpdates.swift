@@ -3,14 +3,25 @@ import Combine
 import Sparkle
 
 @MainActor
-final class FocaleUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
+final class FocaleUpdates: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate, SUVersionDisplay {
     @Published private(set) var canCheck = false
     weak var editor: Editor?
     @Published private var restart: (() -> Void)?
     var restartPending: Bool { restart != nil }
     private var pendingInstall: AnyCancellable?
     private lazy var controller = SPUStandardUpdaterController(
-        startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+        startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
+
+    nonisolated func standardUserDriverRequestsVersionDisplayer() -> (any SUVersionDisplay)? { self }
+
+    // Keep build numbers for update ordering only, even when two releases have the same display name.
+    nonisolated func formatUpdateVersion(
+        fromUpdate update: SUAppcastItem,
+        andBundleDisplayVersion current: AutoreleasingUnsafeMutablePointer<NSString>,
+        withBundleVersion build: String
+    ) -> String {
+        update.displayVersionString
+    }
 
     override init() {
         super.init()

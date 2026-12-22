@@ -26,6 +26,7 @@ private enum StudioTab: String, CaseIterable {
 }
 
 private enum StyleCollection: String, CaseIterable {
+    case filters = "Filters"
     case recipes = "Recipes"
     case cameras = "Cameras"
     case profile = "Camera & Film"
@@ -62,7 +63,7 @@ struct Inspector: View {
     @AppStorage("Focale.personalStyles") private var savedData = Data()
     @AppStorage(SecretCode.preference) private var rollUnlocked = false
     @AppStorage("Focale.inspectorTab") private var tab = StudioTab.portrait
-    @SceneStorage("Focale.styleCollection") private var collection = StyleCollection.recipes
+    @SceneStorage("Focale.styleCollection") private var collection = StyleCollection.filters
     @FocusState private var refineFocused: Bool
     @AccessibilityFocusState private var refineAXFocused: Bool
     @State private var returningToRefine = false
@@ -106,6 +107,13 @@ struct Inspector: View {
             }
             pane(current).id(current)
             if editing {
+                if current == .styles(.filters), editor.adjustments.development.filter != nil {
+                    Divider()
+                    FilterStrength(edits: $editor.adjustments) { editing in
+                        if editing { editor.beginGesture() } else { editor.endGesture() }
+                    }
+                    .padding(.horizontal, 22).padding(.vertical, 12)
+                }
                 if current == .print || current == .styles(.cameras) {
                     StyleSelection(editor: editor, printGallery: current == .print)
                 }
@@ -166,7 +174,7 @@ struct Inspector: View {
                             .frame(height: 21)
                         Text(tool.title).font(.callout.weight(.medium))
                     }
-                    .foregroundStyle(selected ? Color.accentColor : Color.primary)
+                    .foregroundStyle(selected ? Color.focaleAccent : Color.primary)
                     .frame(maxWidth: .infinity, minHeight: 54)
                     .background {
                         if hoveredTab == tool {
@@ -207,7 +215,7 @@ struct Inspector: View {
                     selection: Binding(
                         get: { collection == .profile ? StyleCollection.cameras : collection },
                         set: { collection = $0 }),
-                    options: [(.recipes, "Recipes"), (.cameras, "Cameras"), (.saved, "Saved")])
+                    options: [(.filters, "Filters"), (.cameras, "Cameras"), (.recipes, "Recipes"), (.saved, "Saved")])
                 if collection == .cameras || collection == .profile {
                     HStack {
                         Button {
@@ -275,6 +283,12 @@ struct Inspector: View {
         let manual = AdjustmentGroup.allCases.filter { $0.resetting(a) != a }
         Button(a.needsFocus ? "Focus · \(focus) · \(blur)" : "Focus · Blur off", systemImage: StudioTab.portrait.symbol)
         { tab = .portrait }
+        if let filter = d.filter {
+            Button("Filter · \(filter.name) · \(Int(filter.intensity))%", systemImage: "camera.filters") {
+                collection = .filters
+                tab = .styles
+            }
+        }
         Button("Looks · \(profile)", systemImage: StudioTab.styles.symbol) {
             collection = .profile
             tab = .styles
@@ -306,6 +320,10 @@ struct Inspector: View {
                         Text("You’re viewing the original with the current crop. Switch to Edited to make changes.")
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         Button("Back to Edited") { editor.mode = .portrait }
+                    case .styles(.filters):
+                        if let engine = editor.engine {
+                            FilterBrowser(engine: engine, edits: $editor.adjustments)
+                        }
                     case .styles(.saved):
                         savedStyles
                     case .styles(.recipes):

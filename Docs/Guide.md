@@ -2,7 +2,7 @@
 
 Start with the [harbor sample](Images/original.jpg) or drag your own photos into the app. Press ⌘O to open them from a folder. The first depth estimate can take a few seconds. With multiple files, the first readable photo becomes the reference. The toolbar shows its filename and position in the selection.
 
-The toolbar switches between **Original**, **Edited** and **Compare**. The inspector opens on **Focus** the first time and remembers the last editing tab. Use **Looks** for recipes and camera presets or **Develop** to crop and adjust light and color. Use **Print** for paper and frames. Use **View → Customize Toolbar…** to keep Open Photos, Undo or Redo in the toolbar.
+The toolbar switches between **Original**, **Edited** and **Compare**. The inspector opens on **Focus** the first time and remembers the last editing tab. Use **Looks** for recipes and camera presets or **Develop** to crop and adjust light and color. Use **Print** for paper and frames. The **Open** toolbar menu offers Photos, files, drives and projects. Use **View → Customize Toolbar…** to add it back, Undo or Redo.
 
 Open **Edit Summary** at the bottom of the inspector to review the current focus, camera, film, adjustment groups and print. Pick a row to jump to its controls. You can toggle **Background Blur** here or in **Focus**.
 
@@ -10,11 +10,32 @@ When you replace a photo, close the window or quit, Focale checks for unsaved ch
 
 For the direct-download edition, choose **Focale → Check for Updates…** to look for a newer signed release. Focale restarts to finish the update. If you are still editing when the download finishes, choose **Restart Later**. After exporting, choose **Focale → Restart to Finish Updating…**. If the update command is missing, install the first updater-enabled release manually.
 
+## Open photos and cloud files
+
+- **Import from Photos…** (⌥⌘O) opens the system photo picker. Select one or more images. Choose a destination for the new **Focale Photos** folder. Focale keeps the files provided by Photos, including any embedded depth, and opens the first readable image. Your library stays unchanged. A new numbered folder keeps earlier imports safe.
+- **Open Files…** (⌘O) opens existing files directly. Keep each original available if you save a project. A drive can download online-only files as you open them.
+- **Cloud Drives…** (⇧⌥⌘O) lets you use **Browse Files…** once or **Pin Folder…** for quick access. Select the matching drive in the Finder sidebar, then choose a folder that contains photos. Use **Open…** to browse it again. The provider names label shortcuts to folders you choose. Focale never signs in to accounts or scans provider folders.
+- To change a pin, use its **…** menu. **Remove Shortcut** removes the local bookmark and leaves all files intact. If a folder moves or a connection expires, reconnect the drive and choose **Change Folder…**.
+
+Enable iCloud Drive in System Settings or install the provider’s Mac app and sign in. If Dropbox, Box, Google Drive or OneDrive is missing from Finder, check that its location is enabled. Some providers allow opening individual files only.
+
+The system picker shares the items you choose. When you pin a folder, the system grants access to that folder. Each device keeps its own pins. For local-only copies, choose a destination outside synced folders. Your provider can upload files saved to its folders.
+
 ## Save an editable project
 
 Choose **File → Save Project…** (⌥⌘S) and keep the `.focale` file beside your original. Save again after editing. Focale stores the original filename and a content fingerprint along with the focus selection, mask strokes, crop, development, print and export settings for one photo. Keep the original unchanged. The project excludes the image itself, undo history, batch list and generated depth map.
 
 Choose **File → Open Project…** (⇧⌘O) or drop the file into Focale. If asked, locate the unchanged original. Focale checks its contents and recalculates the subject and depth. A change to the original, even a metadata edit, changes its fingerprint. If you have lost it during a session, restore the original or export a finished copy while the photo is open. Exporting with ⌘S leaves changes to an existing project unsaved.
+
+## Find a filter
+
+1. Open a photo and select **Looks → Filters**. Choose a collection or use the heart above the gallery to see favorites on this device.
+2. Select a thumbnail. The strength slider stays visible as you scroll. Remove the filter to keep your camera, print, portrait settings and crop. A recipe or a saved style can replace more than one setting.
+3. For a side-by-side comparison on Mac, press ⌘3 and choose **No Filter** for the left image.
+
+**Match…** works from the original photo you opened. Choose an edited copy with the same crop and orientation. A proportional resize is fine. For the clearest comparison, use a copy with one filter and no frame. Focale compares small versions of the pair on your device and estimates which filter and strength best explain the change. It may decline a weak match.
+
+Compare **Your copy** with the suggested result. **Apply Filter** keeps all your other edits. They can change the final appearance. Details such as random grain, blur, local masks and light leaks are harder to match from a single pair. You can also choose another copy or cancel without changing the photo.
 
 ## Compare and share recipes
 
@@ -26,7 +47,9 @@ Choose **File → Open Project…** (⇧⌘O) or drop the file into Focale. If a
 
 Use **File → Save Recipe…** to share your own settings. The filename becomes the recipe name. **Save Recipe…** inside the comparison saves the selected preview. A `.focalerecipe` file includes the name you give it, blur settings, film, camera, development and print settings. It omits the photo, filename of the source, paths, brush strokes, focus coordinates, framing and export settings. Choose a name you are happy to share.
 
-Choose **File → Import Recipe…** or drop one recipe into the editor to preview it. You can also use recipes from the iPhone and iPad previews and the web collection. Browser rendering is approximate. Mac versions through 1.1.1 cannot open these new files.
+Choose **File → Import Recipe…** or drop one recipe into the editor to preview it. You can also use compatible recipes from the web collection. Browser rendering is approximate. Recipes with a filter use version 2 and require Focale 1.2.0 or later. Recipes without a filter use version 1 and still work with Focale 1.1.2. No photo or lookup table travels in the file.
+
+Focale 1.2.0 opens Mac projects from 1.1.2. Save a separate project if you still need the old version. Projects saved in 1.2.0 require the new app.
 
 ## Set the focus
 
@@ -78,7 +101,7 @@ Choose **Print**. Select a thumbnail to reveal its intensity. Switch to **Frame 
 
 ## Compare the result
 
-Press ⌘3 and drag the divider, or focus the photo and use the left and right arrow keys. **Original** keeps the crop and removes the edits on the left. **No Profile or Print** removes the camera, film and print while keeping manual adjustments and portrait settings. **No Print** removes just the print. **Uniform Blur** shows how depth progression changes the background.
+Press ⌘3 and drag the divider, or focus the photo and use the left and right arrow keys. **Original** keeps the crop and removes the edits on the left. **No Filter** removes only the selected filter. **No Profile or Print** removes the camera, film and print while keeping the filter, manual adjustments and portrait settings. **No Print** removes just the print. **Uniform Blur** shows how depth progression changes the background.
 
 ![Compact comparison view with the No Print reference on the left and Baryta on the right](Images/compare.png)
 

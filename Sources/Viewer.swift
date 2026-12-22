@@ -194,6 +194,7 @@ struct Viewer: View {
                 Picker("Left Image", selection: $editor.comparison) {
                     ForEach(Comparison.allCases, id: \.self) { comparison in
                         if (comparison != .uniform || editor.adjustments.portraitEnabled)
+                            && (comparison != .noFilter || editor.adjustments.development.filter != nil)
                             && (comparison != .noPrint || editor.adjustments.development.printing != nil)
                         {
                             Text(comparison.rawValue).tag(comparison)

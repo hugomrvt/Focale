@@ -5,7 +5,7 @@ about: Report a reproducible problem with Focale
 
 ## Environment
 
-Focale version and build, macOS version, Intel or Apple silicon.
+Focale version, macOS version, Intel or Apple silicon.
 
 ## Reproduction
 

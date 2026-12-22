@@ -43,6 +43,7 @@ struct Adjustments: Codable, Equatable, Sendable {
     var framing = Framing()
 
     var hasBackgroundEdits: Bool { warmth != 0 || saturation != 100 || exposure != 0 || vignette != 0 }
+    var usesDepth: Bool { portraitEnabled && depthEnabled && progression > 0 }
     var needsFocus: Bool { portraitEnabled || hasBackgroundEdits || development.needsFlash }
 }
 
@@ -102,6 +103,7 @@ final class PortraitEngine {
         size = rotated ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
         original = try Self.decode(source, limit: 1500)
         onDecoded?(original)
+        _ = FilterPreset.warmUp
         handler = VNImageRequestHandler(cgImage: original)
         let request = VNGenerateForegroundInstanceMaskRequest()
         try? handler.perform([request])
@@ -440,9 +442,13 @@ final class PortraitEngine {
         return photo
     }
 
-    private func output(_ settings: Adjustments, options: ExportOptions, photo: CGImage) throws -> CIImage {
+    private func output(_ settings: Adjustments, options: ExportOptions, photo: CGImage, sourceSize: CGSize? = nil)
+        throws -> CIImage
+    {
         let base = try composite(photo, settings, showMask: false)
-        let framed = settings.framing.layout(for: size).apply(base)
+        // Image I/O may round the short edge differently from the export size shown in the editor.
+        let input = sourceSize ?? size
+        let framed = settings.framing.layout(for: input).apply(ExportOptions.lanczos(base, to: input))
         let scaled = try options.resize(framed, context: Self.context)
         try Task.checkCancellation()
         return settings.development.finish(scaled)
@@ -517,12 +523,18 @@ final class PortraitEngine {
         }
     }
 
-    func export(_ settings: Adjustments, to destination: URL, options: ExportOptions, protecting batch: [URL] = [])
-        throws
-    {
+    func export(
+        _ settings: Adjustments, to destination: URL, options: ExportOptions, protecting batch: [URL] = [],
+        sourceSize: CGSize? = nil
+    ) throws {
         try protectOriginals(at: destination, batch: batch)
-        _ = try options.target(for: settings.framing.size(for: size))
-        let image = try output(settings, options: options, photo: fullSource())
+        let input = sourceSize ?? size
+        guard (1...size.width).contains(input.width), (1...size.height).contains(input.height) else {
+            throw ExportOptions.SizeError.invalid
+        }
+        _ = try options.target(for: settings.framing.size(for: input))
+        let photo = try input == size ? fullSource() : Self.decode(source, limit: Int(max(input.width, input.height)))
+        let image = try output(settings, options: options, photo: photo, sourceSize: input)
         let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
         let data = try Self.renderWithRetry { context in
             options.jpeg
@@ -535,5 +547,87 @@ final class PortraitEngine {
         // AI upscaling can take several seconds. Recheck links before writing.
         try protectOriginals(at: destination, batch: batch)
         do { try data.write(to: destination, options: .atomic) } catch { throw PhotoError.write }
+    }
+}
+
+extension PortraitEngine {
+    struct FilterMatch: Sendable {
+        let selection: FilterSelection
+        let reference: CGImage
+        let preview: CGImage
+    }
+
+    enum MatchError: String, LocalizedError {
+        case size = "Choose a copy with the same proportions and orientation as the original."
+        case weak = "No close match. Try the same photo with only the filter applied, without a crop or frame."
+        var errorDescription: String? { rawValue }
+    }
+
+    /// Approximate the color difference on an aligned pair. Compare to the original, never the active edits.
+    func matchFilter(at url: URL) async throws -> FilterMatch {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        guard url.isFileURL, let target = CGImageSourceCreateWithURL(url as CFURL, nil),
+            CGImageSourceGetCount(target) > 0,
+            let info = CGImageSourceCopyPropertiesAtIndex(target, CGImageSourceGetPrimaryImageIndex(target), nil)
+                as? [CFString: Any],
+            let w = info[kCGImagePropertyPixelWidth] as? Int, let h = info[kCGImagePropertyPixelHeight] as? Int
+        else { throw PhotoError.open }
+        let rotated = (5...8).contains(info[kCGImagePropertyOrientation] as? Int ?? 1)
+        let copy = CGSize(width: rotated ? h : w, height: rotated ? w : h)
+        let scale = max(copy.width, copy.height) / max(size.width, size.height)
+        guard scale > 0, abs(copy.width - size.width * scale) <= 0.5,
+            abs(copy.height - size.height * scale) <= 0.5
+        else { throw MatchError.size }
+        let before = try Self.decode(source, limit: 192)
+        let reference = try Self.decode(target, limit: 192)
+        let input = CIImage(cgImage: before)
+        let linear = CGColorSpace(name: CGColorSpace.linearSRGB)!
+        func pixels(_ image: CIImage) -> [SIMD4<Float>] {
+            var samples = [SIMD4<Float>](repeating: .zero, count: before.width * before.height)
+            Self.context.render(
+                image, toBitmap: &samples, rowBytes: before.width * 16, bounds: input.extent,
+                format: .RGBAf, colorSpace: linear)
+            return samples
+        }
+        let original = pixels(input)
+        let edited = pixels(ExportOptions.lanczos(CIImage(cgImage: reference), to: input.extent.size))
+        let usable = original.indices.filter { original[$0].w > 0.99 && edited[$0].w > 0.99 }
+        var baseline = 0.0
+        for index in usable {
+            let diff = edited[index] - original[index]
+            baseline += Double((diff * diff).sum())
+        }
+        guard usable.count >= 256, baseline > 0.00001 * Double(usable.count) else { throw MatchError.weak }
+
+        // Intensity mixes linear RGB. Fit the bounded least-squares coefficient for each preset.
+        var best: FilterSelection?
+        var bestError = baseline
+        for preset in FilterPreset.all {
+            try Task.checkCancellation()
+            let candidate = autoreleasepool {
+                pixels(FilterSelection(id: preset.id, intensity: 100).apply(to: input))
+            }
+            var projection = 0.0, energy = 0.0
+            for index in usable {
+                let delta = candidate[index] - original[index]
+                projection += Double((delta * (edited[index] - original[index])).sum())
+                energy += Double((delta * delta).sum())
+            }
+            guard energy > 0, projection > 0 else { continue }
+            let mix = (min(1, projection / energy) * 100).rounded() / 100
+            let error = baseline - 2 * mix * projection + mix * mix * energy
+            if error < bestError {
+                bestError = error
+                best = FilterSelection(id: preset.id, intensity: (mix * 100).rounded())
+            }
+            await Task.yield()
+        }
+        // A weak improvement or a large absolute residual is more likely a mismatched scene.
+        guard let best, bestError < 0.65 * baseline, bestError < 0.025 * Double(usable.count) else {
+            throw MatchError.weak
+        }
+        let preview = try Self.raster(best.apply(to: input))
+        return FilterMatch(selection: best, reference: reference, preview: preview)
     }
 }

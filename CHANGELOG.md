@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
+
+- Pick photos from Apple Photos with ⌥⌘O and choose where to keep the copies for projects and batch exports.
+- Open files from iCloud Drive, Dropbox, Box, Google Drive and OneDrive in Finder. Pin a folder per drive, change it or remove its shortcut.
+- Use the Open menu for files, Photos, cloud drives and projects. The editor and import controls use the Parallax palette.
+- Explore 63 filters in six collections under Looks → Filters. Preview each one on your photo, mark favorites and adjust strength while keeping the crop, camera and print.
+- Choose Match to compare a filtered copy with the original on your Mac. Review a suggested filter and strength before applying them.
+- Save filters in styles, projects and shared recipes. Open existing 1.1.2 projects and use No Filter to compare the effect of the selected filter.
+- About Focale and the updater show the release version without the internal build number.
+
+## 1.1.2
 
 - Save an editable Mac project with ⌥⌘S and reopen it with ⇧⌘O. Focale checks the original before saving and reopening. The project keeps the crop, subject, brush strokes, adjustments and export settings.
 - Explore ten recipes in Looks. Compare four previews, save a PNG contact sheet or share a recipe without the photo. Applying a recipe preserves local framing, focus and mask strokes.
@@ -13,7 +23,7 @@
 - Reveal Last Export finds the last saved file or batch folder during the session.
 - The welcome screen now uses Georgia for the Focale wordmark.
 
-## 1.1.1 (build 9)
+## 1.1.1
 
 - The direct download adds **Focale → Check for Updates…** and the hidden Afterglow 400 look. If you have 1.1.0, install 1.1.1 manually once to enable update checks.
 - The new Parallax icon carries three overlapping color filters from the Dock to the welcome screen.
@@ -26,13 +36,13 @@
 - An unreadable style library is protected from accidental replacement.
 - Batch reports identify when flash used the focus mask because depth was unavailable, even with blur turned off.
 
-## 1.1.0.1 (build 8, internal)
+## 1.1.0.1 (internal)
 
 - Added a hidden seventeenth camera look, Afterglow 400, with a persistent local unlock.
 - Added **Check for Updates…** to the Focale menu in the direct-download edition. Sparkle verifies the signed feed and disk image before installation.
 - The first upgrade from 1.1.0 requires installing a new copy. Export edits before relaunching.
 
-## 1.1.0 (build 7)
+## 1.1.0
 
 ### Added
 

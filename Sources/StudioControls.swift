@@ -211,12 +211,12 @@ private struct StudioCurve: View {
                     context.stroke(tick, with: .color(.secondary), lineWidth: 2)
                     var response = Path()
                     response.addLines(points)
-                    context.stroke(response, with: .color(.accentColor), lineWidth: 2)
+                    context.stroke(response, with: .color(.focaleAccent), lineWidth: 2)
                     for (i, p) in points.enumerated() {
                         let dot = Path(ellipseIn: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8))
                         context.fill(
-                            dot, with: .color(i == selected ? .accentColor : Color(nsColor: .windowBackgroundColor)))
-                        context.stroke(dot, with: .color(.accentColor), lineWidth: 1.5)
+                            dot, with: .color(i == selected ? .focaleAccent : Color(nsColor: .windowBackgroundColor)))
+                        context.stroke(dot, with: .color(.focaleAccent), lineWidth: 1.5)
                     }
                 }
                 .contentShape(Rectangle().inset(by: -6))

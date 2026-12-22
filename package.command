@@ -53,6 +53,7 @@ cp -X LICENSE README.md CHANGELOG.md CONTRIBUTING.md .swift-format {build,test,p
 cp -X Sources/*.swift "$src/Sources/"
 cp -X Tests/*.swift "$src/Tests/"
 cp -X Tools/{convert_super_resolution.py,sparkle.sh,sign-update.sh} "$src/Tools/"
+ditto --norsrc Resources/Filters "$src/Resources/Filters"
 cp -X Resources/{Focale.icns,Focale.svg,Info.plist,Depth-LICENSE.txt,SuperResolution-LICENSE.txt} "$src/Resources/"
 for model in Depth SuperResolution; do
   ditto --norsrc "Resources/$model.mlpackage" "$src/Resources/$model.mlpackage"

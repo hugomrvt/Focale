@@ -25,7 +25,11 @@ struct EngineTests {
             try checkMissingUpscaler(engine, in: directory)
             return
         }
+        try await testPhotosImport(source: source)
+        try testDriveShortcuts(folder: directory, image: source)
         try await testProjects(source: source)
+        try testFilters(engine, in: directory)
+        try await testFilterMatch(in: directory)
         try testPortableRecipes(engine)
         precondition(engine.size == CGSize(width: 720, height: 1620))
         precondition(engine.original.width < 720 && engine.original.height == 1500)
@@ -318,6 +322,13 @@ struct EngineTests {
         precondition(editor.referenceImage?.width == editor.image?.height && editor.clippingImage != nil)
         let beforePrint = editor.adjustments
         let beforeImage = editor.image
+        editor.adjustments.development.filter = FilterPreset.all[0].selection
+        editor.comparison = .noFilter
+        try await settle()
+        precondition(editor.comparisonImage?.dataProvider?.data == beforeImage?.dataProvider?.data)
+        editor.undo()
+        try await settle()
+        precondition(editor.adjustments == beforePrint && editor.comparison == .original)
         editor.adjustments.development.printSettings = PrintLook.holiday.settings
         editor.comparison = .noPrint
         try await settle()

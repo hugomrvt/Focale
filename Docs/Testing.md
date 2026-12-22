@@ -16,6 +16,9 @@ The test script runs once with the upscaler missing, compiles the model packages
 | Test file | Coverage |
 | --- | --- |
 | [EngineTests](../Tests/EngineTests.swift) | Orientation, masking, transparency, undo, unsaved edits, partial and canceled batches, flash fallback, duplicate names and protection of originals |
+| [PhotosImportTests](../Tests/PhotosImportTests.swift) | Encoded image preservation, batch import, collision handling, cancellation, project references and edit protection |
+| [DriveTests](../Tests/DriveTests.swift) | Pinned folder round trip, missing folder, non-folder and remote URL rejection |
+| [FilterTests](../Tests/FilterTests.swift) | 63 filter previews and recipe round trips, six 33³ cubes, sRGB nodes, alpha, PNG, neutral strength, invalid settings and matching on full-size and reduced pairs |
 | [ProjectTests](../Tests/ProjectTests.swift) | Project round trip, missing or changed photo, relinking, protected paths, unsupported settings, unsaved work and recipe undo |
 | [RecipeTests](../Tests/RecipeTests.swift) | Ten distinct renders, three digital camera responses, private fields, version and range checks, four-image PNG |
 | [DepthTests](../Tests/DepthTests.swift) | Embedded and estimated depth, fallback behavior, brush placement and saved styles from older builds |
@@ -37,7 +40,7 @@ The test script runs once with the upscaler missing, compiles the model packages
 7. With Reduce Motion enabled, repeat launch, focus, favorite and export. Use VoiceOver to move radial focus and the loupe horizontally and vertically. Check that the receipt waits while hovered or focused.
 8. Try an invalid long edge from ⌘S with the inspector hidden. Check that Export opens at the field. Cancel a queued depth export and check that completing analysis leaves the save panel closed.
 9. With a rotated crop, toggle Mask during a render and attempt a stroke before the new image arrives. Try changing Option mid-stroke. Check the tool indicator and undo history.
-10. Open a missing file followed by seven readable photos with long names. Verify the reference position and count, customization of Open Photos, Undo and Redo, and menu access with the toolbar hidden.
+10. Open a missing file followed by seven readable photos with long names. Verify the reference position and count, customization of Open, Undo and Redo, and menu access with the toolbar hidden.
 11. In Compare, change the left reference, move the divider with the arrows and zoom in. Hide the inspector. Press ⌘4, change brushes, open Export, cancel, then choose Done. Check brush, divider, zoom, focus and inspector restoration.
 12. Choose Velvet 400 in Looks and Sage in Print. Remove the frame and confirm the print remains. Cancel a full look. Reset only Light, undo and verify other groups. Relaunch and verify the last editing tab.
 13. Confirm This Photo is the default even for eight sources. Select a batch excluding the reference. Verify no reference is written or marked as saved. Stop after a partial failure, retry only failed files and inspect Reveal Last Export.
@@ -47,6 +50,11 @@ The test script runs once with the upscaler missing, compiles the model packages
 17. In Radial, set a 32% radius and ƒ/10.6. Verify one aperture reading with the same decimal separator as the scale. Toggle Background Blur from Edit Summary and from Focus. Confirm the radius and aperture return unchanged. Check Auto at 0% progression and after depth analysis fails. Uniform blur should still allow you to change progression in Auto.
 18. Move between tools with the keyboard. Jump from Edit Summary to Camera & Film and Frame & Texture. Filter favorite prints, then browse all cameras. Scroll each gallery with a preset applied and verify the intensity control remains reachable. Reset one modified Develop group and undo.
 19. In a compact window, change the mask brush and preview, then press Escape. Check focus returns to the editor. Open Export with an invalid size and then with a batch that excludes the reference. Confirm the loupe never shows a misleading reference image.
+
+20. Select Ambre at 70% with blur off and a neutral camera and film. Export a PNG. Open the unedited source and choose Looks → Filters → Match. Pick the PNG and compare the suggested look and strength. Test cancellation, Apply, undo and a copy with a different crop.
+21. Compare No Filter with No Profile or Print. Save a filter recipe and reimport it. Verify the filter ID and strength. Check that the Favorites heart toggles and the slider stays visible when scrolling in a compact window. Repeat with a 1.1.2 recipe.
+22. Use ⌥⌘O and select test photos from Apple Photos. Cancel at the picker and destination stages, then import two images. Confirm the new folder, selection order, import collision handling and project reopening. Stop an import while an online-only selection downloads.
+23. Open Cloud Drives with ⇧⌥⌘O. Browse once, pin a test folder and reopen it after relaunch. Check the first and last image in a batch after closing the picker. Remove the shortcut and verify the original remains. Repeat on each available provider, including a signed-out provider.
 
 ## Packaging
 
@@ -64,5 +72,5 @@ On the welcome screen press ↑ ↑ ↓ ↓ ← → ← → B A with less than 1
 
 1. Keep the three-component system version, increment `CFBundleVersion` for every release and set `FocaleRelease` to the public label. Sparkle compares build numbers. Preserve the update key and bundle identifier across releases.
 2. Notarize both signed installers separately, staple and validate their tickets, then run `zsh Tools/sign-update.sh`. This uses the Sparkle account named after the bundle identifier in the login keychain. It verifies the update image, signs the final DMG and feed with the matching EdDSA key, and refreshes the checksums. Re-run it if the image changes. Never edit a signed feed.
-3. Check `shasum -a 256 -c SHA256-1.1.2.txt` from Distribution. Review the tag, feed, DMG, PKG, source archive and manifest. Publication is a separate manual action. Attach the exact files, including `appcast.xml`, to the corresponding GitHub release before marking it latest.
-4. On a disposable Mac, use **Check for Updates…** from an earlier updater-enabled build. Verify the proposed version, install, relaunch and check again. Confirm the new build reports no update, and no check runs on startup. A missing feed before the first publication is expected.
+3. Check `shasum -a 256 -c SHA256-1.2.0.txt` from Distribution. Review the tag, feed, DMG, PKG, source archive and manifest. Publication is a separate manual action. Attach the exact files, including `appcast.xml`, to the corresponding GitHub release before marking it latest.
+4. On a disposable Mac, use **Check for Updates…** from an earlier updater-enabled build. Verify the proposed version, install, relaunch and check again. Confirm that the app reports no update and no check runs on startup. Inspect **About Focale** and both update dialogs. The labels should show the release version without a parenthesized build number. A missing feed before the first publication is expected.

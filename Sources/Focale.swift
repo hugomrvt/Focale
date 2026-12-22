@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 @main
@@ -5,10 +6,12 @@ struct FocaleApp: App {
     @NSApplicationDelegateAdaptor(FocaleDelegate.self) private var lifecycle
     @StateObject private var editor = Editor()
     @StateObject private var updates = FocaleUpdates()
+    @State private var choosingLibrary = false
+    @State private var choosingCloud = false
 
     var body: some Scene {
         Window("Focale", id: "focale") {
-            Workspace(editor: editor)
+            Workspace(editor: editor, choosingLibrary: $choosingLibrary, choosingCloud: $choosingCloud)
                 .background(WindowGuard(editor: editor, lifecycle: lifecycle))
                 .onAppear { updates.editor = editor }
                 .overlay(alignment: .top) {
@@ -23,11 +26,7 @@ struct FocaleApp: App {
             ToolbarCommands()
             CommandGroup(replacing: .appInfo) {
                 Button("About Focale") {
-                    if let release = Bundle.main.object(forInfoDictionaryKey: "FocaleRelease") as? String {
-                        NSApp.orderFrontStandardAboutPanel(options: [.applicationVersion: release])
-                    } else {
-                        NSApp.orderFrontStandardAboutPanel(nil)
-                    }
+                    NSApp.orderFrontStandardAboutPanel(options: [.version: ""])
                 }
                 Button(updates.restartPending ? "Restart to Finish Updating…" : "Check for Updates…") {
                     updates.check(editor: editor)
@@ -42,7 +41,13 @@ struct FocaleApp: App {
                     .disabled(!editor.canRedo)
             }
             CommandGroup(replacing: .newItem) {
-                Button("Open Photos…", action: editor.choose).keyboardShortcut("o")
+                Button("Open Files…", action: editor.choose).keyboardShortcut("o")
+                    .disabled(editor.busy != nil)
+                Button("Import from Photos…") { choosingLibrary = true }
+                    .keyboardShortcut("o", modifiers: [.command, .option])
+                    .disabled(editor.busy != nil)
+                Button("Cloud Drives…") { choosingCloud = true }
+                    .keyboardShortcut("o", modifiers: [.command, .option, .shift])
                     .disabled(editor.busy != nil)
                 Button("Open Project…", action: editor.chooseProject)
                     .keyboardShortcut("o", modifiers: [.command, .shift])
@@ -106,10 +111,24 @@ struct FocaleApp: App {
 
 private struct Workspace: View {
     @ObservedObject var editor: Editor
+    @Binding var choosingLibrary: Bool
+    @Binding var choosingCloud: Bool
+    @State private var selection: [PhotosPickerItem] = []
+    @State private var cloudFiles: [URL] = []
     @State private var dropping = false
     @State private var inspectorSession = InspectorSession()
     @State private var revealedOpening: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func importSelectionIfReady() {
+        guard !choosingLibrary, !selection.isEmpty else { return }
+        let items = selection
+        selection = []
+        Task { @MainActor in
+            await Task.yield()
+            editor.importPhotos(items)
+        }
+    }
 
     private var reference: some CustomizableToolbarContent {
         ToolbarItem(id: "reference", placement: .navigation) {
@@ -155,13 +174,26 @@ private struct Workspace: View {
                     }
                 } else {
                     Welcome(
-                        dropping: dropping && editor.busy == nil, opening: editor.openingPhoto, choose: editor.choose,
+                        dropping: dropping && editor.busy == nil, opening: editor.openingPhoto,
+                        choose: editor.choose, library: { choosingLibrary = true }, cloud: { choosingCloud = true },
                         openProject: editor.chooseProject)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .disabled(editor.busy != nil)
+        .photosPicker(
+            isPresented: $choosingLibrary, selection: $selection, selectionBehavior: .ordered,
+            matching: .images, preferredItemEncoding: .current)
+        .onChange(of: selection) { importSelectionIfReady() }
+        .onChange(of: choosingLibrary) { importSelectionIfReady() }
+        .sheet(isPresented: $choosingCloud, onDismiss: {
+            guard !cloudFiles.isEmpty else { return }
+            editor.load(cloudFiles)
+            cloudFiles = []
+        }) {
+            CloudLocationsView { cloudFiles = $0 }
+        }
         .overlay {
             if let busy = editor.busy,
                 editor.canStop || (editor.openingID != nil && editor.openingID == revealedOpening)
@@ -281,10 +313,17 @@ private struct Workspace: View {
                     reference
                 }
                 ToolbarItem(id: "open") {
-                    Button("Open Photos…", systemImage: "folder", action: editor.choose)
-                        .disabled(editor.busy != nil).help("Open photos (⌘O)")
+                    Menu("Open", systemImage: "photo.badge.plus") {
+                        Button("Import from Photos…", systemImage: "photo.on.rectangle") { choosingLibrary = true }
+                        Button("Open Files…", systemImage: "folder", action: editor.choose)
+                        Button("Cloud Drives…", systemImage: "icloud") { choosingCloud = true }
+                        Divider()
+                        Button("Open Project…", systemImage: "doc", action: editor.chooseProject)
+                    }
+                    .disabled(editor.busy != nil)
+                    .help("Open a photo or project")
                 }
-                .defaultCustomization(.hidden)
+                .defaultCustomization(.visible)
                 ToolbarItem(id: "undo") {
                     Button(editor.undoTitle, systemImage: "arrow.uturn.backward", action: editor.undo)
                         .disabled(!editor.canUndo).help("\(editor.undoTitle) (⌘Z)")
@@ -339,5 +378,6 @@ private struct Workspace: View {
                 .defaultCustomization(.visible, options: .alwaysAvailable)
             }
         }
+        .tint(.focaleAccent)
     }
 }
