@@ -53,7 +53,7 @@ open ./Focale.app
 
 The first build downloads [Sparkle 2.11.0](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.0) and checks its SHA-256 digest. The build compiles both bundled Core ML models, produces a universal app and verifies its local signature. Editing requires no network, account or Python runtime. If you have an earlier copy of Focale in this folder, move it elsewhere first to keep it. The build replaces recognized local builds after verifying the bundle.
 
-Run `./package.command` to test and create a DMG, PKG, source archive and SHA-256 manifest in `Distribution/`. Check the files from that directory with `shasum -a 256 -c SHA256-1.1.1.txt`. By default, the app uses ad hoc signing and the PKG is unsigned. See [release checks](Docs/Testing.md#packaging) for Developer ID distribution.
+Run `./package.command` to test and create a DMG, PKG, source archive and SHA-256 manifest in `Distribution/`. Check the files from that directory with `shasum -a 256 -c SHA256-1.1.2.txt`. By default, the app uses ad hoc signing and the PKG is unsigned. See [release checks](Docs/Testing.md#packaging) for Developer ID distribution.
 
 ## Updating Focale
 
@@ -73,7 +73,7 @@ Focale does not upload photos or collect analytics. The app stores saved styles,
 
 Hugo Mourlevat maintains Focale. See [Contributing](CONTRIBUTING.md) for issue reports and the change review process.
 
-Focale code is available under the [MIT License](LICENSE). The update framework ships with its [Sparkle license](https://github.com/sparkle-project/Sparkle/blob/2.11.0/LICENSE) in the app’s Resources directory. The bundled models have separate terms.
+Only Focale for macOS is open source, under the [MIT License](LICENSE). The iPhone and iPad app is proprietary. The update framework ships with its [Sparkle license](https://github.com/sparkle-project/Sparkle/blob/2.11.0/LICENSE) in the app’s Resources directory. The bundled models have separate terms.
 
 | Model | Purpose | Notice |
 | --- | --- | --- |

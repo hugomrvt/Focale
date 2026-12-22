@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The welcome screen now uses Georgia for the Focale wordmark.
+
 ## 1.1.1 (build 9)
 
 - The direct download adds **Focale → Check for Updates…** and the hidden Afterglow 400 look. If you have 1.1.0, install 1.1.1 manually once to enable update checks.

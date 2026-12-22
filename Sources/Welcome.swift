@@ -39,7 +39,7 @@ struct Welcome: View {
                 }
                 didWelcome = true
             }
-            Text("Focale").font(.system(size: 36, weight: .bold)).padding(.top, 12)
+            Text("Focale").font(.custom("Georgia", fixedSize: 36)).tracking(-1.6).padding(.top, 12)
             Text(
                 dropping
                     ? "Release to open photos"

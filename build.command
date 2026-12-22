@@ -56,7 +56,7 @@ function focale_expected_layout() {
           -o -path Focale.app/Contents/Resources/SuperResolution-LICENSE.txt)
       fi
       (cd "$temp" && find -s Focale.app \( "${skip[@]}" \) -prune -o -print0) ;;
-    8|9) (cd "$temp" && find -s Focale.app -print0) ;;
+    8|9|10) (cd "$temp" && find -s Focale.app -print0) ;;
     *) return 1 ;;
   esac
 }
