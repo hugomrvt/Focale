@@ -12,7 +12,7 @@ struct SecretRoll: View {
             }
             .frame(width: 0, height: 0)
         } else if announced {
-            Label("Afterglow 400 unlocked in My Styles", systemImage: "film")
+            Label("Afterglow 400 unlocked in Looks → Saved", systemImage: "film")
                 .font(.headline).padding(14).background(.regularMaterial, in: Capsule())
                 .padding(.top, 24).allowsHitTesting(false)
                 .task {
@@ -60,15 +60,86 @@ private struct RollKeys: NSViewRepresentable {
     }
 }
 
+extension Development {
+    func selectedRecipe(unlocked: Bool) -> PhotoRecipe? {
+        PhotoRecipe.collection(unlocked: unlocked).first { recipe in
+            recipe == .afterglow
+                ? self == Development().applying(.afterglow)
+                : recipe.camera == camera && recipe.film == film
+        }
+    }
+
+    func cameraName(unlocked: Bool) -> String? {
+        guard camera != .neutral || film != .neutral else { return nil }
+        if let recipe = selectedRecipe(unlocked: unlocked) { return recipe.name }
+        if camera == .neutral { return film.name }
+        if film == .neutral { return camera.name }
+        return "\(camera.name) · \(film.name)"
+    }
+}
+
+struct StyleSwitcher: View {
+    @Bindable var session: InspectorSession
+    let printGallery: Bool
+
+    var body: some View {
+        let favorites = printGallery ? $session.printFavorites : $session.cameraFavorites
+        let title = printGallery ? "Favorite Prints" : "Favorite Camera Presets"
+        HStack(spacing: 12) {
+            if printGallery {
+                InspectorSegments(
+                    title: "Print tools", selection: $session.printSettings,
+                    options: [(false, "Prints"), (true, "Frame & Texture")])
+            }
+            Toggle(title, systemImage: favorites.wrappedValue ? "heart.fill" : "heart", isOn: favorites)
+                .toggleStyle(.button).labelStyle(.iconOnly)
+                .help(favorites.wrappedValue ? "Show all presets" : "Show favorites only")
+                .onChange(of: favorites.wrappedValue) { _, _ in
+                    if printGallery { session.printSettings = false }
+                }
+        }
+    }
+}
+
+// Keep the selected strength within reach without moving the grid under the pointer.
+struct StyleSelection: View {
+    @ObservedObject var editor: Editor
+    let printGallery: Bool
+    @AppStorage(SecretCode.preference) private var rollUnlocked = false
+
+    var body: some View {
+        let development = editor.adjustments.development
+        let name =
+            printGallery
+            ? development.printing.map { $0.look?.name ?? "Custom Print" }
+            : development.cameraName(unlocked: rollUnlocked)
+        if let name {
+            Divider()
+            StudioSlider(
+                label: name,
+                value: printGallery
+                    ? $editor.adjustments.development.printSettings.intensity
+                    : $editor.adjustments.development.intensity,
+                range: 0...100, reset: 100, editor: editor
+            )
+            .lineLimit(1).minimumScaleFactor(0.85)
+            .accessibilityLabel("\(name) intensity")
+            .help(printGallery ? "Adjust print intensity" : "Adjust camera and film intensity")
+            .padding(.horizontal, 22).padding(.vertical, 12)
+        }
+    }
+}
+
 struct StudioStyles: View {
     @ObservedObject var editor: Editor
     @Bindable var session: InspectorSession
+    let printGallery: Bool
+    let cameraSettings: Bool
     let requestAfterglow: () -> Void
     @AppStorage("Focale.favoriteRecipes") private var favorites = ""
     @AppStorage(SecretCode.preference) private var rollUnlocked = false
-    @SceneStorage("Focale.printGallery") private var printGallery = true
-    @FocusState private var filterFocused: Bool
-    @AccessibilityFocusState private var filterAccessibilityFocused: Bool
+    @FocusState private var showAllFocused: Bool
+    @AccessibilityFocusState private var showAllAccessibilityFocused: Bool
     @State private var thumbnails: [String: CGImage] = [:]
     @State private var thumbnailSource: ObjectIdentifier?
 
@@ -81,8 +152,10 @@ struct StudioStyles: View {
 
     private var favoriteIDs: Set<String> { Set(favorites.split(separator: ",").map(String.init)) }
     private var collection: [PhotoRecipe] { PhotoRecipe.collection(unlocked: rollUnlocked) }
+    private var settings: Bool { printGallery ? session.printSettings : cameraSettings }
+    private var onlyFavorites: Bool { printGallery ? session.printFavorites : session.cameraFavorites }
     private var emptyFavorites: Bool {
-        guard session.onlyFavorites else { return false }
+        guard onlyFavorites else { return false }
         let ids = favoriteIDs
         let available = printGallery ? PrintLook.allCases.map(\.id) : collection.map(\.id)
         return ids.isDisjoint(with: available)
@@ -100,49 +173,31 @@ struct StudioStyles: View {
     }
 
     private var selection: PhotoRecipe? {
-        let d = editor.adjustments.development
-        return collection.first { recipe in
-            recipe == .afterglow
-                ? d == Development().applying(.afterglow)
-                : recipe.camera == d.camera && recipe.film == d.film
-        }
+        editor.adjustments.development.selectedRecipe(unlocked: rollUnlocked)
     }
+
     private var isNeutral: Bool {
         let d = editor.adjustments.development
         return d.camera == .neutral && d.film == .neutral
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Picker("Collection", selection: $printGallery) {
-                Text("Cameras").tag(false)
-                Text("Prints").tag(true)
-            }
-            .labelsHidden().pickerStyle(.segmented)
-            if printGallery {
-                PrintInspector(editor: editor, session: session)
-            } else {
-                profile
-            }
-            Divider()
-            HStack {
-                Text(printGallery ? "Prints" : "Collection").font(.headline)
-                Spacer()
-                Toggle(isOn: $session.onlyFavorites) {
-                    Label("Favorites", systemImage: session.onlyFavorites ? "heart.fill" : "heart")
+        VStack(alignment: .leading, spacing: 16) {
+            if settings {
+                if printGallery {
+                    PrintInspector(editor: editor, session: session)
+                } else {
+                    profile
                 }
-                .toggleStyle(.button).controlSize(.small)
-                .focused($filterFocused)
-                .accessibilityFocused($filterAccessibilityFocused)
-                .help("Show favorite styles only")
-            }
-            if emptyFavorites {
-                Text(
-                    printGallery
-                        ? "Click the heart on a print to add it here." : "Click the heart on a style to add it here."
-                )
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button("Show All") { session.onlyFavorites = false }
+            } else if emptyFavorites {
+                Text(printGallery ? "No favorite prints" : "No favorite camera presets").font(.headline)
+                Text("Choose the heart on a thumbnail to add it here.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button(printGallery ? "Show All Prints" : "Show All Presets") {
+                    if printGallery { session.printFavorites = false } else { session.cameraFavorites = false }
+                }
+                .focused($showAllFocused)
+                .accessibilityFocused($showAllAccessibilityFocused)
             } else if printGallery {
                 printCollection
             } else {
@@ -150,16 +205,19 @@ struct StudioStyles: View {
             }
         }
         .onChange(of: favorites) {
-            if emptyFavorites {
-                filterFocused = true
-                filterAccessibilityFocused = true
+            if !settings && emptyFavorites {
+                showAllFocused = true
+                showAllAccessibilityFocused = true
             }
         }
         .task(
-            id: ThumbnailRequest(
-                photo: editor.engine.map(ObjectIdentifier.init), depth: !printGallery && editor.depthAvailable,
-                prints: printGallery, unlocked: rollUnlocked)
+            id: settings
+                ? nil
+                : ThumbnailRequest(
+                    photo: editor.engine.map(ObjectIdentifier.init), depth: !printGallery && editor.depthAvailable,
+                    prints: printGallery, unlocked: rollUnlocked)
         ) {
+            guard !settings else { return }
             let source = editor.engine.map(ObjectIdentifier.init)
             if source != thumbnailSource {
                 thumbnails = [:]
@@ -185,17 +243,22 @@ struct StudioStyles: View {
     }
 
     private var profile: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                Text(selection?.name ?? (isNeutral ? "No Profile" : "Custom")).font(.headline)
-                Spacer()
-                Button("Remove Profile") {
-                    editor.adjustments.development = editor.adjustments.development.withoutCamera
+        VStack(alignment: .leading, spacing: 20) {
+            if isNeutral {
+                Text("Choose a camera, a film, or both.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                HStack {
+                    Text(selection?.name ?? "Custom Profile").font(.headline)
+                    Spacer()
+                    Button("Remove Profile") {
+                        editor.adjustments.development = editor.adjustments.development.withoutCamera
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Keep the print, manual adjustments, and portrait settings")
                 }
-                .buttonStyle(.link).controlSize(.small).disabled(isNeutral)
-                .help("Keep the print, manual adjustments, and portrait settings")
             }
-            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+            Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 16) {
                 GridRow {
                     Text("Camera")
                     Picker("Camera", selection: $editor.adjustments.development.camera) {
@@ -209,19 +272,19 @@ struct StudioStyles: View {
                     }.labelsHidden().frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
-            StudioSlider(
-                label: "Intensity", value: $editor.adjustments.development.intensity,
-                range: 0...100, reset: 100, editor: editor
-            )
-            .disabled(isNeutral)
+            if !isNeutral {
+                StudioSlider(
+                    label: "Profile Intensity", value: $editor.adjustments.development.intensity,
+                    range: 0...100, reset: 100, editor: editor)
+            }
         }
     }
 
     @ViewBuilder private var printCollection: some View {
         let ids = favoriteIDs
         let current = editor.adjustments.development.printing?.look
-        let looks = PrintLook.allCases.filter { !session.onlyFavorites || ids.contains($0.id) }
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 12) {
+        let looks = PrintLook.allCases.filter { !onlyFavorites || ids.contains($0.id) }
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 16) {
             ForEach(looks) { look in
                 RecipeTile(
                     name: look.name, detail: look.detail, inspiration: look.settings.frame.name,
@@ -243,15 +306,15 @@ struct StudioStyles: View {
         }
         let ids = favoriteIDs
         let currentID = selection?.id
-        return VStack(alignment: .leading, spacing: 16) {
+        return VStack(alignment: .leading, spacing: 24) {
             ForEach(families, id: \.self) { family in
                 let recipes = collection.filter {
-                    $0.family == family && (!session.onlyFavorites || ids.contains($0.id))
+                    $0.family == family && (!onlyFavorites || ids.contains($0.id))
                 }
                 if !recipes.isEmpty {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(family).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 12) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(family).font(.headline).accessibilityAddTraits(.isHeader)
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 16) {
                             ForEach(recipes) { recipe in
                                 RecipeTile(
                                     name: recipe.name, detail: recipe.detail,
@@ -290,7 +353,7 @@ private struct RecipeTile: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 8) {
             Button(action: apply) {
                 Rectangle().fill(.quaternary)
                     .aspectRatio(printAspect ?? 1.33, contentMode: .fit)
@@ -317,14 +380,14 @@ private struct RecipeTile: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay {
                         if selected {
-                            RoundedRectangle(cornerRadius: 8).strokeBorder(.tint, lineWidth: 3)
+                            RoundedRectangle(cornerRadius: 8).strokeBorder(.tint, lineWidth: 2)
                         }
                     }
                     .overlay(alignment: .topLeading) {
                         if selected {
                             Image(systemName: "checkmark.circle.fill")
                                 .symbolRenderingMode(.palette).foregroundStyle(.white, Color.accentColor)
-                                .font(.system(size: 16)).padding(6)
+                                .font(.system(size: 18)).padding(8)
                         }
                     }
                     .contentShape(RoundedRectangle(cornerRadius: 8))
@@ -340,12 +403,12 @@ private struct RecipeTile: View {
                     toggleFavorite()
                 } label: {
                     Image(systemName: favorite ? "heart.fill" : "heart")
-                        .foregroundStyle(.white).font(.caption.weight(.semibold))
+                        .foregroundStyle(.white).font(.callout.weight(.semibold))
                         .scaleEffect(addingFavorite && !reduceMotion ? 0.9 : 1)
                         .opacity(addingFavorite && reduceMotion ? 0.75 : 1)
                         .id(favorite)
-                        .frame(width: 22, height: 22).background(.black.opacity(0.48), in: Circle())
-                }.buttonStyle(.plain).padding(5)
+                        .frame(width: 24, height: 24).background(.black.opacity(0.55), in: Circle())
+                }.buttonStyle(.plain).padding(6)
                     .onChange(of: favorite) {
                         guard addingFavorite else { return }
                         withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: reduceMotion ? 0.09 : 0.12)) {
@@ -359,7 +422,7 @@ private struct RecipeTile: View {
             }
             HStack(spacing: 4) {
                 Button(name, action: apply)
-                    .buttonStyle(.plain).font(.callout.weight(selected ? .semibold : .regular))
+                    .buttonStyle(.plain).font(.callout.weight(selected ? .semibold : .medium))
                     .lineLimit(1).minimumScaleFactor(0.85)
                     .accessibilityHidden(true)
                 Spacer(minLength: 0)

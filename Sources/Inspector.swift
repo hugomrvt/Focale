@@ -1,10 +1,41 @@
 import SwiftUI
 
 private enum StudioTab: String, CaseIterable {
+    case portrait = "Portrait"
     case styles = "Styles"
     case corrections = "Adjustments"
-    case portrait = "Portrait"
-    case export = "Export"
+    case print = "Print"
+
+    var symbol: String {
+        switch self {
+        case .portrait: "viewfinder"
+        case .styles: "square.on.square"
+        case .corrections: "slider.horizontal.3"
+        case .print: "photo.artframe"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .portrait: "Focus"
+        case .styles: "Looks"
+        case .corrections: "Develop"
+        case .print: "Print"
+        }
+    }
+}
+
+private enum StyleCollection: String, CaseIterable {
+    case recipes = "Recipes"
+    case cameras = "Cameras"
+    case profile = "Camera & Film"
+    case saved = "Saved"
+
+}
+
+private enum InspectorPage: Hashable {
+    case original, mask, export, portrait, adjust, print, printSettings
+    case styles(StyleCollection)
 }
 
 // Window-local, including while the inspector is hidden. Nothing here changes photo history.
@@ -13,12 +44,15 @@ private enum StudioTab: String, CaseIterable {
     var curveInput = 2
     var printMaterials = false
     var printLight = false
-    var onlyFavorites = false
+    var cameraFavorites = false
+    var printFavorites = false
+    var printSettings = false
+    var showBackground = false
     var showContours = false
     var showBokeh = false
+    var showDepth = false
     var deletedStyle: (style: SavedStyle, index: Int)?
-    @ObservationIgnored var focusedExportRequest = 0
-    @ObservationIgnored fileprivate var anchors: [StudioTab: UnitPoint] = [:]
+    @ObservationIgnored fileprivate var anchors: [InspectorPage: UnitPoint] = [:]
 }
 
 struct Inspector: View {
@@ -27,10 +61,17 @@ struct Inspector: View {
     @Bindable var session: InspectorSession
     @AppStorage("Focale.personalStyles") private var savedData = Data()
     @AppStorage(SecretCode.preference) private var rollUnlocked = false
-    @SceneStorage("Focale.inspectorTab") private var tab = StudioTab.styles
+    @AppStorage("Focale.inspectorTab") private var tab = StudioTab.portrait
+    @SceneStorage("Focale.styleCollection") private var collection = StyleCollection.recipes
+    @FocusState private var refineFocused: Bool
+    @AccessibilityFocusState private var refineAXFocused: Bool
+    @State private var returningToRefine = false
+    @State private var requestedStyle: SavedStyle?
     @State private var naming = false
     @State private var newName = ""
     @State private var confirmingAfterglow = false
+    @State private var hoveredTab: StudioTab?
+    @FocusState private var focusedTab: StudioTab?
 
     private var styles: [SavedStyle]? { SavedStyle.library(from: savedData) }
 
@@ -42,74 +83,59 @@ struct Inspector: View {
             }
     }
 
+    private var page: InspectorPage {
+        if editor.showingExport { return .export }
+        if editor.mode == .mask { return .mask }
+        if editor.mode == .original { return .original }
+        switch tab {
+        case .portrait: return .portrait
+        case .styles: return .styles(collection)
+        case .corrections: return .adjust
+        case .print: return session.printSettings ? .printSettings : .print
+        }
+    }
+
     var body: some View {
-        let page: StudioTab? = editor.mode == .mask || editor.mode == .original ? nil : tab
+        let current = page
+        let editing = current != .original && current != .mask && current != .export
         VStack(spacing: 0) {
-            if page != nil {
-                VStack(spacing: 12) {
-                    Picker("Tools", selection: $tab) {
-                        ForEach(StudioTab.allCases, id: \.self) { tool in
-                            Text(tool == .corrections ? "Adjust" : tool.rawValue)
-                                .accessibilityLabel(tool.rawValue).tag(tool)
-                        }
-                    }.labelsHidden().pickerStyle(.segmented).controlSize(.small)
-                        .frame(maxWidth: .infinity)
-                    HStack(spacing: 10) {
-                        Toggle("Blur", isOn: $editor.adjustments.portraitEnabled)
-                            .toggleStyle(.switch).controlSize(.small)
-                            .help("Toggle blur without changing the background color or flash")
-                        Spacer(minLength: 0)
-                        styleMenu
-                        Button(
-                            "Reset Adjustments", systemImage: "arrow.counterclockwise", action: editor.reset
-                        )
-                        .labelStyle(.iconOnly).buttonStyle(.borderless)
-                        .help("Reset all adjustments (⇧⌘R)")
-                    }.padding(.horizontal, 4)
-                    if let deleted = session.deletedStyle {
-                        HStack(spacing: 5) {
-                            Text("Style deleted ·")
-                            Button("Restore") { restore(deleted.style, at: deleted.index) }
-                                .buttonStyle(.link)
-                                .accessibilityLabel("Restore \(deleted.style.name)")
-                                .help("Restore \(deleted.style.name)")
-                            Spacer(minLength: 0)
-                        }.font(.callout).padding(.horizontal, 4)
-                    }
-                    if editor.showClipping && tab != .corrections {
-                        HStack {
-                            Text("Clipping indicators").foregroundStyle(.secondary)
-                            Spacer()
-                            Button("Hide") { editor.showClipping = false }.buttonStyle(.link)
-                        }
-                        .font(.callout).padding(.horizontal, 4)
-                        .help("The red and blue indicators appear only in the preview.")
-                    }
-                }.padding(14)
+            if editing {
+                tabBar
                 Divider()
+                if tab == .styles || tab == .print { collectionBar }
             }
-            pane(page).id(page)
-            if page != nil {
+            pane(current).id(current)
+            if editing {
+                if current == .print || current == .styles(.cameras) {
+                    StyleSelection(editor: editor, printGallery: current == .print)
+                }
                 Divider()
-                StudioOutputBar(editor: editor, showingExport: tab == .export) { tab = .export }
-                    .padding(.horizontal, 18).padding(.vertical, 12)
+                editingFooter
+            } else if current == .export {
+                Divider()
+                ExportFooter(editor: editor).padding(.horizontal, 22).padding(.vertical, 14)
             }
         }
-        .frame(width: 300)
         .background(.regularMaterial)
-        .onChange(of: editor.exportValidationRequest, initial: true) {
-            if editor.exportValidationRequest != session.focusedExportRequest {
-                tab = .export
-            }
+        .alert(
+            "Apply \(requestedStyle?.name ?? "Style")?",
+            isPresented: Binding(get: { requestedStyle != nil }, set: { if !$0 { requestedStyle = nil } }),
+            presenting: requestedStyle
+        ) { style in
+            Button("Apply Full Look") { editor.adjustments = style.applying(to: editor.adjustments) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(
+                "This replaces the camera, print, portrait settings and adjustments. Your crop, mask and focus point stay in place."
+            )
         }
         .alert("Apply Afterglow 400?", isPresented: $confirmingAfterglow) {
             Button("Apply Full Look") {
-                editor.mode = .portrait
                 editor.adjustments.development = editor.adjustments.development.applying(.afterglow)
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Full look · replaces adjustments and print")
+            Text("This replaces your camera, print and manual adjustments. Your portrait settings stay in place.")
         }
         .alert("Save Style", isPresented: $naming) {
             TextField("Style name", text: $newName)
@@ -127,43 +153,187 @@ struct Inspector: View {
         }
     }
 
-    private func pane(_ page: StudioTab?) -> some View {
+    private var tabBar: some View {
+        HStack(spacing: 4) {
+            ForEach(StudioTab.allCases, id: \.self) { tool in
+                let selected = tool == tab
+                Button {
+                    tab = tool
+                } label: {
+                    VStack(spacing: 6) {
+                        Image(systemName: tool.symbol)
+                            .font(.system(size: 17, weight: .medium))
+                            .frame(height: 21)
+                        Text(tool.title).font(.callout.weight(.medium))
+                    }
+                    .foregroundStyle(selected ? Color.accentColor : Color.primary)
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .background {
+                        if hoveredTab == tool {
+                            RoundedRectangle(cornerRadius: 9).fill(.quaternary)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focused($focusedTab, equals: tool)
+                .onHover { inside in
+                    if inside { hoveredTab = tool } else if hoveredTab == tool { hoveredTab = nil }
+                }
+                .accessibilityLabel(tool.title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .padding(.vertical, 7)
+                .overlay(alignment: .bottom) {
+                    if selected { Capsule().fill(.tint).frame(height: 3).padding(.horizontal, 8) }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .onKeyPress(keys: [.leftArrow, .rightArrow]) { key in
+            let tabs = StudioTab.allCases
+            guard let focusedTab, let i = tabs.firstIndex(of: focusedTab) else { return .ignored }
+            let target = tabs[(i + (key.key == .rightArrow ? 1 : -1) + tabs.count) % tabs.count]
+            self.focusedTab = target
+            tab = target
+            return .handled
+        }
+    }
+
+    private var collectionBar: some View {
+        VStack(spacing: 14) {
+            if tab == .styles {
+                InspectorSegments(
+                    title: "Looks collection",
+                    selection: Binding(
+                        get: { collection == .profile ? StyleCollection.cameras : collection },
+                        set: { collection = $0 }),
+                    options: [(.recipes, "Recipes"), (.cameras, "Cameras"), (.saved, "Saved")])
+                if collection == .cameras || collection == .profile {
+                    HStack {
+                        Button {
+                            collection = collection == .profile ? .cameras : .profile
+                        } label: {
+                            if collection == .profile {
+                                Label("Camera Presets", systemImage: "chevron.left")
+                            } else {
+                                Label("Camera & Film", systemImage: "slider.horizontal.3")
+                            }
+                        }
+                        .buttonStyle(.borderless)
+                        Spacer()
+                        if collection == .cameras {
+                            StyleSwitcher(session: session, printGallery: false)
+                        }
+                    }
+                    .frame(minHeight: 25)
+                }
+            } else {
+                StyleSwitcher(session: session, printGallery: true)
+            }
+        }
+        .padding(.horizontal, 22).padding(.top, 18)
+    }
+
+    private var editingFooter: some View {
+        HStack(spacing: 12) {
+            Menu("Edit Summary", systemImage: "square.stack.3d.up") {
+                summaryItems
+                Divider()
+                Toggle("Background Blur", isOn: $editor.adjustments.portraitEnabled)
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            .help("Review the current edit and jump to a tool")
+            Spacer(minLength: 0)
+            if editor.showClipping && tab != .corrections {
+                Button("Hide Clipping", systemImage: "exclamationmark.triangle.fill") {
+                    editor.showClipping = false
+                }
+                .buttonStyle(.borderless).labelStyle(.iconOnly)
+                .help("Hide clipping indicators in the preview")
+            }
+            Button("Reset All", systemImage: "arrow.counterclockwise", action: editor.reset)
+                .buttonStyle(.borderless)
+                .disabled(editor.adjustments == Adjustments(radial: !automatic))
+                .help("Reset all adjustments (⇧⌘R). Undo with ⌘Z.")
+        }
+        .font(.callout)
+        .frame(height: 46).padding(.horizontal, 22)
+    }
+
+    @ViewBuilder private var summaryItems: some View {
+        let a = editor.adjustments
+        let d = a.development
+        let focus = a.radial ? "Radial" : "Subject"
+        let blur = a.portraitEnabled ? Aperture.reading(a.aperture) : "Blur off"
+        let printName =
+            d.printing.map { p in
+                (p.look?.name ?? (p.frame == .none ? "Custom" : p.frame.name)) + " · \(Int(p.intensity))%"
+            } ?? "No print"
+        let profile =
+            d.camera == .neutral && d.film == .neutral
+            ? "Neutral" : "\(d.camera.name) · \(d.film.name) · \(Int(d.intensity))%"
+        let manual = AdjustmentGroup.allCases.filter { $0.resetting(a) != a }
+        Button(a.needsFocus ? "Focus · \(focus) · \(blur)" : "Focus · Blur off", systemImage: StudioTab.portrait.symbol)
+        { tab = .portrait }
+        Button("Looks · \(profile)", systemImage: StudioTab.styles.symbol) {
+            collection = .profile
+            tab = .styles
+        }
+        Button(
+            "Develop · \(manual.isEmpty ? "No adjustments" : manual.count == 1 ? manual[0].rawValue : "\(manual.count) adjusted groups")",
+            systemImage: StudioTab.corrections.symbol
+        ) { tab = .corrections }
+        Button("Print · \(printName)", systemImage: StudioTab.print.symbol) {
+            session.printSettings = true
+            tab = .print
+        }
+    }
+
+    private func pane(_ page: InspectorPage) -> some View {
         ScrollViewReader { reader in
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if editor.mode == .mask {
+                VStack(alignment: .leading, spacing: 20) {
+                    switch page {
+                    case .export:
+                        StudioExport(editor: editor, scroll: reader)
+                    case .mask:
                         brushControls
                         Divider()
                         focusControls
-                    } else if editor.mode == .original {
+                        edgeControls
+                    case .original:
                         Label("Original Photo", systemImage: "photo").font(.headline)
-                        Text("Switch to Edited to adjust your photo.")
+                        Text("You’re viewing the original with the current crop. Switch to Edited to make changes.")
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         Button("Back to Edited") { editor.mode = .portrait }
-                    } else {
-                        switch tab {
-                        case .styles:
-                            StudioStyles(editor: editor, session: session) { confirmingAfterglow = true }
-                        case .corrections:
-                            StudioControls(editor: editor, session: session)
-                        case .portrait:
-                            portraitControls
-                        case .export:
-                            StudioExport(editor: editor, session: session, scroll: reader)
+                    case .styles(.saved):
+                        savedStyles
+                    case .styles(.recipes):
+                        RecipeGallery(editor: editor)
+                    case .print, .printSettings, .styles(.cameras), .styles(.profile):
+                        StudioStyles(
+                            editor: editor, session: session, printGallery: tab == .print,
+                            cameraSettings: collection == .profile
+                        ) {
+                            confirmingAfterglow = true
                         }
+                    case .adjust:
+                        StudioControls(editor: editor, session: session)
+                    case .portrait:
+                        portraitControls
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 18).padding(.vertical, 14)
+                .padding(.horizontal, 22).padding(.vertical, 20)
                 .onGeometryChange(for: CGFloat.self) { content in
                     guard let viewport = content.bounds(of: .scrollView), content.size.height > viewport.height
                     else { return 0 }
                     return min(1, max(0, viewport.minY / (content.size.height - viewport.height)))
                 } action: { fraction in
-                    if let page { session.anchors[page] = UnitPoint(x: 0.5, y: fraction) }
+                    session.anchors[page] = UnitPoint(x: 0.5, y: fraction)
                 }
             }
-            .defaultScrollAnchor(page.flatMap { session.anchors[$0] } ?? .top)
+            .defaultScrollAnchor(session.anchors[page] ?? .top)
         }
     }
 
@@ -191,191 +361,217 @@ struct Inspector: View {
         }
     }
 
-    private var styleMenu: some View {
-        Menu {
-            ForEach(SavedStyle.presets, id: \.name) { style in
-                Button(style.name) { apply(style) }
-            }
-            if rollUnlocked {
-                Section(PhotoRecipe.afterglow.family) {
-                    Button("\(PhotoRecipe.afterglow.name)…") { confirmingAfterglow = true }
-                }
-            }
-            if let styles, !styles.isEmpty {
-                Section("My Styles") {
-                    ForEach(styles, id: \.name) { style in
-                        Button(style.name) { apply(style) }
-                    }
-                }
-            }
-            Divider()
-            if styles == nil {
-                Text("Saved styles unavailable")
-            } else {
-                Button("Save Style…") {
-                    newName = ""
-                    naming = true
-                }
-            }
-            if let styles, !styles.isEmpty {
-                Menu("Delete Style") {
-                    ForEach(styles, id: \.name) { style in
-                        Button(style.name, role: .destructive) {
-                            guard let index = self.styles?.firstIndex(of: style) else { return }
-                            persist(keeping: (style, index)) { $0.remove(at: index) }
-                        }
-                    }
-                }
-            }
-        } label: {
-            Label("My Styles", systemImage: "wand.and.stars")
+    @ViewBuilder private var savedStyles: some View {
+        HStack {
+            Text("My Styles").font(.headline)
+            Spacer()
+            Button("Save Style…") {
+                newName = ""
+                naming = true
+            }.disabled(styles == nil)
         }
-        .fixedSize().help("Apply or save a style")
-    }
-
-    private func apply(_ style: SavedStyle) {
-        editor.mode = .portrait
-        editor.adjustments = style.applying(to: editor.adjustments)
+        if let deleted = session.deletedStyle {
+            HStack {
+                Text("Style deleted")
+                Button("Restore") { restore(deleted.style, at: deleted.index) }
+                    .buttonStyle(.link)
+                    .accessibilityLabel("Restore \(deleted.style.name)")
+                    .help("Restore \(deleted.style.name)")
+            }
+        }
+        if let styles {
+            Text("Save the look and portrait settings. Each photo keeps its own crop, mask and focus point.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ForEach(styles, id: \.name) { style in
+                HStack {
+                    Button(style.name) { requestedStyle = style }.buttonStyle(.link)
+                    Spacer()
+                    Button("Delete \(style.name)", systemImage: "trash", role: .destructive) {
+                        guard let index = self.styles?.firstIndex(of: style) else { return }
+                        persist(keeping: (style, index)) { $0.remove(at: index) }
+                    }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Delete \(style.name)")
+                }
+            }
+        } else {
+            Text("Saved styles unavailable. Your library is unchanged.").foregroundStyle(.secondary)
+        }
+        Divider()
+        Text("Portrait Presets").font(.headline)
+        HStack {
+            ForEach(SavedStyle.presets, id: \.name) { style in
+                Button(style.name) { editor.adjustments = style.applying(to: editor.adjustments) }
+            }
+        }
+        if rollUnlocked {
+            Divider()
+            Text(PhotoRecipe.afterglow.family).font(.headline)
+            Button("\(PhotoRecipe.afterglow.name)…") { confirmingAfterglow = true }
+        }
     }
 
     @ViewBuilder private var portraitControls: some View {
-        if editor.adjustments.portraitEnabled {
-            Aperture(value: $editor.adjustments.aperture, editor: editor)
-            Divider()
-            depthControls
-            Divider()
-            focusControls
-        } else {
-            Label("Blur Off", systemImage: "camera.aperture").font(.headline)
-            Text("Background and flash settings still apply.")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button("Turn On Blur") { editor.adjustments.portraitEnabled = true }
-            Divider()
+        let a = editor.adjustments
+        focusControls
+        Divider()
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Background Blur").font(.headline)
+                Spacer()
+                Toggle("Background Blur", isOn: $editor.adjustments.portraitEnabled)
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }
+            .help("Toggle blur without changing your focus, background color or flash")
+            if a.portraitEnabled {
+                Aperture(value: $editor.adjustments.aperture, editor: editor)
+            } else {
+                Text("Turn on blur to adjust aperture, depth and bokeh.")
+                    .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
         }
-        if !editor.depthAvailable && !editor.depthLoading && editor.adjustments.needsExportDepth {
-            Button("Retry Analysis", action: editor.retryDepth)
-                .buttonStyle(.link).frame(maxWidth: .infinity, alignment: .leading)
+        if !editor.depthAvailable && !editor.depthLoading && a.needsExportDepth {
+            Button("Retry Depth Analysis", action: editor.retryDepth).buttonStyle(.link)
         }
-        DisclosureGroup(
-            editor.adjustments.portraitEnabled ? "Bokeh and Background" : "Background", isExpanded: $session.showBokeh
-        ) {
-            VStack(spacing: 12) {
-                if editor.adjustments.portraitEnabled {
-                    Picker("Bokeh", selection: $editor.adjustments.bokeh) {
-                        ForEach(BokehStyle.allCases, id: \.self) { Text($0.name).tag($0) }
-                    }.labelsHidden().pickerStyle(.segmented)
-                        .help("Choose how bright spots look in the background")
-                    slider("Bokeh Highlights", \.highlights, 0...100)
+        Divider()
+        VStack(alignment: .leading, spacing: 14) {
+            if a.portraitEnabled {
+                InspectorDisclosure(
+                    title: "Depth", symbol: "square.3.layers.3d", isExpanded: $session.showDepth,
+                    summary: a.usesDepth && editor.depthAvailable
+                        ? "Auto" : editor.depthLoading && a.usesDepth ? "Analyzing…" : "Uniform"
+                ) {
+                    InspectorSegments(
+                        title: "Depth", selection: $editor.adjustments.depthEnabled,
+                        options: [(true, "Auto"), (false, "Uniform")]
+                    )
+                    .help("Auto varies the blur with distance from the focus point.")
+                    if a.depthEnabled {
+                        slider("Progression", \.progression, 0...100)
+                            .help("At 0%, blur is uniform. Increase this value for more separation between depths.")
+                    }
                 }
+                InspectorDisclosure(
+                    title: "Bokeh", symbol: "circle.hexagongrid", isExpanded: $session.showBokeh,
+                    summary: a.bokeh.name
+                ) {
+                    InspectorSegments(
+                        title: "Bokeh", selection: $editor.adjustments.bokeh,
+                        options: BokehStyle.allCases.map { ($0, $0.name) }
+                    )
+                    .help("Choose how bright spots look in the background")
+                    slider("Highlights", \.highlights, 0...100)
+                }
+            }
+            InspectorDisclosure(
+                title: "Background", symbol: "mountain.2", isExpanded: $session.showBackground,
+                summary: a.hasBackgroundEdits ? "Adjusted" : nil
+            ) {
                 slider("Exposure", \.exposure, -2...2, step: 0.1, unit: " EV")
                 slider("Warmth", \.warmth, -100...100)
                 slider("Saturation", \.saturation, 0...160)
                 slider("Vignette", \.vignette, 0...100)
-            }.padding(.top, 8)
-        }
-        if !editor.adjustments.portraitEnabled && editor.adjustments.needsFocus {
-            Divider()
-            focusControls
+            }
+            edgeControls
         }
     }
 
-    private var depthControls: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 6) {
-                Label("Depth", systemImage: "square.3.layers.3d").font(.headline).fixedSize()
-                Spacer(minLength: 0)
-                Picker("Depth", selection: $editor.adjustments.depthEnabled) {
-                    Text("Auto").tag(true)
-                    Text("Uniform").tag(false)
-                }
-                .labelsHidden().pickerStyle(.segmented).controlSize(.small)
-                .help("Auto varies the blur with distance from the focus point.")
-            }
-            if editor.adjustments.depthEnabled {
-                slider("Progression", \.progression, 0...100)
-                    .help("At 0%, blur is uniform. Increase this value for more separation between depths.")
-            }
-        }
-    }
-
-    private var brushControls: some View {
+    @ViewBuilder private var brushControls: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label("Mask", systemImage: "paintbrush").font(.headline)
-                Spacer()
-                Button("Done") { editor.mode = .portrait }.buttonStyle(.borderedProminent)
-            }
-            Picker("Mask View", selection: $editor.showBlur) {
-                Text("In Focus").tag(false)
-                Text("Blur Strength").tag(true)
-            }.labelsHidden().pickerStyle(.segmented)
-            Text(
-                editor.showBlur
-                    ? "Brighter areas have more blur."
-                    : "Blue marks the areas that stay sharp."
-            )
-            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Divider()
-            Picker("Tool", selection: $editor.tool) {
-                ForEach(MaskTool.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.labelsHidden().pickerStyle(.segmented)
-            if editor.painting {
-                VStack(alignment: .leading, spacing: 4) {
-                    StudioSlider(label: "Brush Size", value: $editor.brushSize, range: 1...25, reset: 6)
-                    Text("Hold ⌥ when starting a stroke to reverse the brush.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Button("Clear Brush Strokes") { editor.adjustments.strokes.removeAll() }
-                .disabled(editor.adjustments.strokes.isEmpty)
+            Text("Mask Preview").font(.headline)
+            InspectorSegments(
+                title: "Mask Preview", selection: $editor.showBlur,
+                options: [(false, "In Focus"), (true, "Blur Strength")])
+            Text(editor.showBlur ? "Brighter areas have more blur." : "Blue marks the areas that stay sharp.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    @ViewBuilder private var focusControls: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        Divider()
+        VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label("Focus", systemImage: "viewfinder").font(.headline)
+                Text("Brush").font(.headline)
                 Spacer()
-                if editor.mode != .mask {
-                    Button {
-                        editor.tool = .sharp
-                        editor.mode = .mask
-                    } label: {
-                        Label("Refine", systemImage: "paintbrush")
-                    }
-                    .buttonStyle(.link).help("Refine the mask with a brush")
-                }
+                Button("Clear Strokes") { editor.adjustments.strokes.removeAll() }
+                    .disabled(editor.adjustments.strokes.isEmpty)
+                    .help("Clear all brush strokes. Undo with ⌘Z.")
             }
-            if automatic {
-                Picker("Focus", selection: $editor.adjustments.radial) {
-                    Text("Subject").tag(false)
-                    Text("Radial").tag(true)
-                }.labelsHidden().pickerStyle(.segmented)
-                    .onChange(of: editor.adjustments.radial) { _, _ in editor.tool = .select }
-            }
-            if !editor.painting {
-                Text(focusHint)
+            InspectorSegments(
+                title: "Mask tool", selection: $editor.tool,
+                options: MaskTool.allCases.map { ($0, $0.rawValue) }
+            )
+            .accessibilityHint(brushHint)
+            Text(brushHint).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if editor.painting {
+                StudioSlider(label: "Brush Size", value: $editor.brushSize, range: 1...25, reset: 6)
+                Text("Hold ⌥ as you start a stroke to reverse the brush.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
-        if editor.adjustments.radial {
-            slider("Radius", \.radius, 5...90)
+    }
+
+    private var brushHint: String {
+        switch editor.tool {
+        case .select:
+            return editor.adjustments.radial ? "Drag the focus area on the photo." : "Click a subject to keep it sharp."
+        case .sharp: return "Paint over details you want to keep sharp."
+        case .blur: return "Paint over areas you want to soften."
         }
-        Divider()
-        DisclosureGroup("Edges and Foreground", isExpanded: $session.showContours) {
-            VStack(spacing: 12) {
-                if !editor.adjustments.radial {
-                    slider("Edge Offset", \.edge, -15...15, unit: "")
+    }
+
+    private var focusControls: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text(automatic ? "Focus Area" : "Radial Focus").font(.headline)
+                Spacer()
+                if editor.mode != .mask {
+                    Button("Refine Mask", systemImage: "paintbrush") {
+                        returningToRefine = true
+                        editor.beginMask()
+                    }
+                    .help("Refine the mask with a brush (⌘4)")
+                    .focused($refineFocused)
+                    .accessibilityFocused($refineAXFocused)
+                    .onAppear {
+                        guard returningToRefine else { return }
+                        returningToRefine = false
+                        refineFocused = true
+                        refineAXFocused = true
+                    }
                 }
-                slider("Edge Softness", \.softness, 0...20, unit: "")
-                slider("Sharp Foreground", \.foreground, 0...75)
-                    .help("Choose how much of the bottom of the photo stays sharp.")
-            }.padding(.top, 8)
+            }
+            VStack(alignment: .leading, spacing: 9) {
+                if automatic {
+                    InspectorSegments(
+                        title: "Focus area", selection: $editor.adjustments.radial,
+                        options: [(false, "Subject"), (true, "Radial")]
+                    )
+                    .onChange(of: editor.adjustments.radial) { _, _ in editor.tool = .select }
+                }
+                if editor.mode != .mask || !automatic {
+                    Text(focusHint).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if editor.adjustments.radial {
+                slider("Radius", \.radius, 5...90)
+            }
+        }
+    }
+
+    private var edgeControls: some View {
+        InspectorDisclosure(
+            title: "Edges & Foreground", symbol: "circle.dotted", isExpanded: $session.showContours
+        ) {
+            if !editor.adjustments.radial {
+                slider("Edge Offset", \.edge, -15...15, unit: "")
+            }
+            slider("Edge Softness", \.softness, 0...20, unit: "")
+            slider("Sharp Foreground", \.foreground, 0...75)
+                .help("Choose how much of the bottom of the photo stays sharp.")
         }
     }
 
     private var focusHint: String {
-        if editor.mode == .split { return "Drag the divider to compare." }
+        if editor.mode == .split { return "Switch to Edited to move the focus point." }
+        if editor.mode == .mask { return "No subject detected. Using radial focus." }
+        if !editor.adjustments.needsFocus { return "Use Refine Mask to preview the focus area." }
         if !automatic { return "No subject detected. Drag the focus area on the photo." }
         return editor.adjustments.radial
             ? "Drag the focus area on the photo." : "Click the subject you want to keep sharp."
@@ -403,13 +599,13 @@ struct StudioSlider: View {
     var body: some View {
         let current =
             value.formatted(
-                .number.locale(Locale(identifier: "en_US"))
+                .number
                     .precision(.fractionLength(step < 1 ? 1 : 0))) + unit
-        VStack(spacing: 2) {
+        VStack(spacing: 6) {
             HStack {
                 Text(label).foregroundStyle(Color(nsColor: .labelColor))
                 Spacer()
-                Text(current).foregroundStyle(Color(nsColor: .secondaryLabelColor)).monospacedDigit()
+                Text(current).monospacedDigit().foregroundStyle(value == reset ? Color.secondary : Color.primary)
             }
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { value = reset }
@@ -446,41 +642,48 @@ private struct Aperture: View {
     @GestureState private var sliding = false
     private let marks = [1.4, 2, 2.8, 4, 5.6, 8, 11, 16]
     private func position(_ n: Double) -> Double { log(n / 1.4) / log(16 / 1.4) }
-    private var reading: String {
-        "ƒ " + value.formatted(.number.locale(Locale(identifier: "en_US")).precision(.fractionLength(1)))
+    private func tick(_ i: Int) -> Double {
+        let index = i / 6
+        let start = position(marks[index])
+        guard i % 6 != 0 else { return start }
+        return start + (position(marks[index + 1]) - start) * Double(i % 6) / 6
     }
+    static func reading(_ value: Double) -> String {
+        "ƒ/" + value.formatted(.number.precision(.fractionLength(1)))
+    }
+    private var reading: String { Self.reading(value) }
     private func set(_ newValue: Double) {
         value = min(16, max(1.4, (newValue * 10).rounded() / 10))
     }
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 10) {
             HStack {
-                Label("Aperture", systemImage: "camera.aperture").font(.headline)
+                Text("Aperture")
                 Spacer()
-                Text(reading).font(.system(size: 23, weight: .medium, design: .rounded))
+                Text(reading).font(.system(size: 21, weight: .medium, design: .rounded))
                     .monospacedDigit().foregroundStyle(.tint)
                     .onTapGesture(count: 2) { set(Adjustments().aperture) }
                     .help("Double-click to reset the aperture")
             }
             GeometryReader { geo in
-                let span = geo.size.width - 18
+                let span = max(1, geo.size.width - 24)
                 ZStack(alignment: .topLeading) {
                     ForEach(0...42, id: \.self) { i in
-                        let fraction = i % 6 == 0 ? position(marks[i / 6]) : Double(i) / 42
+                        let fraction = tick(i)
                         Capsule().fill(.secondary.opacity(i % 6 == 0 ? 0.95 : 0.42))
                             .frame(width: i % 6 == 0 ? 1.5 : 1, height: i % 6 == 0 ? 18 : 10)
-                            .position(x: 9 + span * fraction, y: 14)
+                            .position(x: 12 + span * fraction, y: 14)
                     }
                     ForEach(marks.indices, id: \.self) { i in
-                        Text(marks[i].formatted(.number.locale(Locale(identifier: "en_US"))))
+                        Text(marks[i].formatted(.number))
                             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            .position(x: 9 + span * position(marks[i]), y: 36)
+                            .position(x: 12 + span * position(marks[i]), y: 36)
                     }
                     Capsule().fill(.primary).frame(width: 4, height: 2)
-                        .position(x: 9 + span * position(Adjustments().aperture), y: 26)
+                        .position(x: 12 + span * position(Adjustments().aperture), y: 26)
                     Capsule().fill(.tint).frame(width: 4, height: 28)
-                        .position(x: 9 + span * position(value), y: 14)
+                        .position(x: 12 + span * position(value), y: 14)
                 }.contentShape(Rectangle())
                     .simultaneousGesture(TapGesture(count: 2).onEnded { set(Adjustments().aperture) })
                     .gesture(
@@ -488,7 +691,7 @@ private struct Aperture: View {
                             .updating($sliding) { _, flag, _ in flag = true }
                             .onChanged {
                                 editor.beginGesture()
-                                let x = $0.location.x - 9
+                                let x = $0.location.x - 12
                                 set(1.4 * pow(16 / 1.4, x / span))
                             }.onEnded { _ in editor.endGesture() })
             }.frame(height: 44)

@@ -5,7 +5,7 @@ temp=$(mktemp -d "${TMPDIR:-/tmp}/focale-tests.XXXXXXXX")
 trap 'rm -rf -- "$temp"' EXIT
 cache="${SWIFT_MODULECACHE_PATH:-$temp/modules}"
 xcrun swiftc -module-cache-path "$cache" -swift-version 6 -strict-concurrency=complete -warnings-as-errors -O -parse-as-library \
-    "$dir"/Sources/{Editor,PortraitEngine,ProgressiveBlur,DepthMap,MaskStroke,BatchExport,SavedStyle,Framing,ExportOptions,SuperResolution,Development,PhotoProfiles,PrintLook,PrintFrame,PrintTextures}.swift \
+    "$dir"/Sources/{Editor,PortraitEngine,ProgressiveBlur,DepthMap,MaskStroke,BatchExport,SavedStyle,PortableRecipe,PhotoProject,ContactSheet,Framing,ExportOptions,SuperResolution,Development,PhotoProfiles,PrintLook,PrintFrame,PrintTextures}.swift \
     "$dir"/Tests/*.swift -o "$temp/check"
 # Check startup without resources before compiling the bundled models.
 "$temp/check" --without-upscaler

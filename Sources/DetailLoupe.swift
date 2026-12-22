@@ -9,6 +9,9 @@ struct DetailLoupe: View {
     let preview: CGImage
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var scale
+    @Environment(\.accessibilityShowButtonShapes) private var showBorders
+    @Environment(\.colorSchemeContrast) private var contrast
+    @FocusState private var navigating: Bool
     @State private var point = CGPoint(x: 0.5, y: 0.5)
     @State private var inspection: PortraitEngine.Inspection?
     @State private var crops: (selection: Selection, pair: (CGImage, CGImage, Bool))?
@@ -25,7 +28,8 @@ struct DetailLoupe: View {
                     Text("Updating…").foregroundStyle(.secondary)
                 }
                 if let size = try? options.target(for: settings.framing.size(for: engine.size)) {
-                    Text("\(Int(size.width)) × \(Int(size.height)) px").monospacedDigit().foregroundStyle(.secondary)
+                    Text("Output \(Int(size.width)) × \(Int(size.height)) px")
+                        .monospacedDigit().foregroundStyle(.secondary).fixedSize()
                 }
             }
             Group {
@@ -101,19 +105,33 @@ struct DetailLoupe: View {
         let ratio = min(144.0 / CGFloat(preview.width), 90.0 / CGFloat(preview.height))
         let width = CGFloat(preview.width) * ratio
         let height = CGFloat(preview.height) * ratio
+        let targetWidth = max(28, width)
+        let targetHeight = max(28, height)
         return Image(decorative: preview, scale: 1).resizable()
             .frame(width: width, height: height)
             .overlay {
-                Image(systemName: "plus.circle").foregroundStyle(.white).shadow(radius: 1)
+                Image(systemName: "plus.circle.fill").symbolRenderingMode(.palette)
+                    .foregroundStyle(.black, .white).shadow(radius: 1)
                     .position(x: point.x * width, y: point.y * height)
             }
             .clipShape(RoundedRectangle(cornerRadius: 6))
+            .frame(width: targetWidth, height: targetHeight)
+            .overlay {
+                if showBorders || contrast == .increased {
+                    RoundedRectangle(cornerRadius: 6).strokeBorder(.primary, lineWidth: 2)
+                }
+            }
+            .contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 0).onChanged {
-                    point = CGPoint(x: min(1, max(0, $0.location.x / width)), y: min(1, max(0, $0.location.y / height)))
+                DragGesture(minimumDistance: 0).onChanged { drag in
+                    navigating = true
+                    let x = (drag.location.x - (targetWidth - width) / 2) / width
+                    let y = (drag.location.y - (targetHeight - height) / 2) / height
+                    point = CGPoint(x: min(1, max(0, x)), y: min(1, max(0, y)))
                 }
             )
-            .focusable()
+            .focusable().focused($navigating)
+            .onAppear { navigating = true }
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
                 switch press.key {
                 case .leftArrow: move(dx: -0.025)
@@ -127,6 +145,7 @@ struct DetailLoupe: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Detail area")
             .accessibilityValue(photoPosition(point))
+            .accessibilityHint("Use arrow keys to move the loupe.")
             .accessibilityAdjustableAction { direction in
                 move(dx: direction == .increment ? 0.1 : -0.1)
             }

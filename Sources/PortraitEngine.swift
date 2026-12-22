@@ -18,7 +18,7 @@ enum BokehStyle: String, CaseIterable, Codable, Sendable {
     }
 }
 
-struct Adjustments: Equatable {
+struct Adjustments: Codable, Equatable, Sendable {
     var aperture = 2.8
     var softness = 3.0
     var edge = 0.0
@@ -390,6 +390,14 @@ final class PortraitEngine {
 
     private lazy var smallOriginal = try? Self.decode(source, limit: 240)
     private var thumbnails: [String: CGImage] = [:]
+    func thumbnail(for edits: Adjustments) throws -> CGImage {
+        try Task.checkCancellation()
+        guard let smallOriginal else { throw PhotoError.open }
+        let input = try composite(smallOriginal, edits, showMask: false)
+        let cropped = edits.framing.layout(for: input.extent.size).apply(input)
+        return try Self.raster(edits.development.finish(cropped))
+    }
+
     func thumbnail(for look: PrintLook) throws -> CGImage {
         try Task.checkCancellation()
         if let result = thumbnails[look.id] { return result }
@@ -487,11 +495,17 @@ final class PortraitEngine {
     }
 
     // A single export must also protect every other original in the batch.
-    private func protectOriginals(at destination: URL, batch: [URL]) throws {
+    func protectOriginals(at destination: URL, batch: [URL]) throws {
+        try Self.protectFiles([url] + batch, at: destination)
+    }
+
+    nonisolated static func protectFiles(_ originals: [URL], at destination: URL) throws {
         guard destination.isFileURL else { throw PhotoError.source }
         let target = destination.resolvingSymlinksInPath()
         let outputID = try? target.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
-        func check(_ original: URL) throws {
+        for file in originals {
+            try Task.checkCancellation()
+            let original = file.resolvingSymlinksInPath()
             guard target != original else { throw PhotoError.source }
             if let outputID,
                 let sourceID = try? original.resourceValues(forKeys: [.fileResourceIdentifierKey])
@@ -500,11 +514,6 @@ final class PortraitEngine {
             {
                 throw PhotoError.source
             }
-        }
-        try check(url)
-        for file in batch {
-            try Task.checkCancellation()
-            try check(file.resolvingSymlinksInPath())
         }
     }
 

@@ -1,6 +1,11 @@
 import SwiftUI
 
 extension Editor {
+    fileprivate var excludesReference: Bool { exportAll && !outputIncludesReference }
+    fileprivate var outputSize: Result<CGSize?, Error> {
+        Result { try options.plannedSize(for: excludesReference ? nil : displayedSize) }
+    }
+
     fileprivate var enlarging: Bool {
         switch options.scale {
         case .original: false
@@ -16,43 +21,54 @@ extension CGSize {
 
 struct StudioExport: View {
     @ObservedObject var editor: Editor
-    let session: InspectorSession
     let scroll: ScrollViewProxy
     @FocusState private var longEdgeFocused: Bool
     @AccessibilityFocusState private var longEdgeAccessible: Bool
 
-    private var waitingForDepth: Bool {
-        editor.depthLoading && (editor.adjustments.usesDepth || editor.adjustments.development.needsFlash)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            scope
+            Divider()
+            formatControls
+            Divider()
+            sizeControls
+        }
+        .disabled(!editor.canExport)
     }
 
-    var body: some View {
-        let size = Result { try editor.options.target(for: editor.displayedSize) }
-        VStack(alignment: .leading, spacing: 13) {
+    private var formatControls: some View {
+        VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Label("Format", systemImage: "photo").font(.headline)
+                Text("Format").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Picker("Export Format", selection: $editor.options.jpeg) {
-                    Text("JPEG").tag(true)
-                    Text("PNG").tag(false)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 132)
+                InspectorSegments(
+                    title: "Export Format", selection: $editor.options.jpeg,
+                    options: [(true, "JPEG"), (false, "PNG")]
+                ).frame(width: 148)
             }
             if editor.options.jpeg {
                 StudioSlider(
                     label: "Quality", value: $editor.options.quality,
                     range: 1...100, reset: ExportOptions().quality)
             } else {
-                note("PNG preserves transparency and all image detail.")
+                note("Lossless with transparency.")
             }
-            Divider()
+        }
+    }
+
+    private var sizeControls: some View {
+        let size = editor.outputSize
+        return VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Label("Size", systemImage: "arrow.up.left.and.arrow.down.right").font(.headline)
+                Text("Size").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Picker("Export Size", selection: $editor.options.scale) {
                     ForEach(ExportScale.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.labelsHidden().frame(width: 148)
+                }.labelsHidden().frame(width: 148, alignment: .trailing)
+                    .help("Original keeps the pixel dimensions of your crop.")
             }
-            if editor.options.scale == .custom || (try? size.get()) == nil {
-                VStack(alignment: .leading, spacing: 6) {
+            if editor.options.scale == .custom || (!editor.excludesReference && (try? size.get()) == nil) {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text("Long Edge")
                         Spacer()
@@ -71,40 +87,64 @@ struct StudioExport: View {
                     }
                 }
                 .id("longEdge")
-                .onChange(of: editor.exportValidationRequest, initial: true) { _, request in
+                .onChange(of: editor.exportValidationRequest, initial: true) {
                     guard case .failure(let error) = size else { return }
-                    session.focusedExportRequest = request
                     scroll.scrollTo("longEdge", anchor: .center)
                     longEdgeFocused = true
                     longEdgeAccessible = true
                     AccessibilityNotification.Announcement(error.localizedDescription).post()
                 }
             }
-            HStack {
-                Text("Cropped Size")
-                Spacer()
-                Text(editor.displayedSize.pixels).monospacedDigit()
-            }.font(.callout).foregroundStyle(.secondary)
             if editor.options.scale != .original {
-                enlargement
+                if !editor.excludesReference {
+                    LabeledContent("Cropped Size", value: editor.displayedSize.pixels)
+                        .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                if editor.enlarging || editor.exportAll { enlargement }
             }
             StudioSlider(
                 label: "Output Sharpness", value: $editor.options.sharpness,
                 range: 0...100, reset: ExportOptions().sharpness)
-            Divider()
-            Button(action: editor.showLoupe) {
-                Label("100% Loupe", systemImage: "plus.magnifyingglass")
-                    .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var scope: some View {
+        let files = editor.outputFiles
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Export").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button(files.isEmpty ? "Choose Photos…" : "Change Photos…", action: editor.chooseOutputFiles)
+                    .help("Choose photos for a batch without changing the open photo")
             }
-            .disabled(waitingForDepth || (try? size.get()) == nil)
-            .help("Inspect details at the export size")
-            if waitingForDepth {
-                note("The loupe will be available after depth analysis.")
+            if !files.isEmpty {
+                InspectorSegments(
+                    title: "Export Scope", selection: $editor.exportAll,
+                    options: [
+                        (false, "This Photo"),
+                        (true, files.count == 1 ? "Selected Photo" : "All \(files.count) Photos"),
+                    ]
+                )
+                .help("Save a copy of the open photo or apply the look to the selected photos")
             }
-            if editor.batch.count > 1 {
-                note("Look applies to all photos. Crop, mask and focus stay on the reference.")
+            if let file = editor.file { filename(file, label: editor.exportAll ? "Reference" : "Edited Photo") }
+            if editor.excludesReference {
+                Label("Reference not included", systemImage: "info.circle").font(.callout.weight(.medium))
+                if files.count == 1, let file = files.first { filename(file, label: "Selected") }
+                note("Focale applies the look, finds each subject and keeps each photo’s framing.")
+            } else if editor.exportAll && files.count > 1 {
+                note("Only the reference keeps its crop, mask and focus point. All photos get the look.")
             }
         }
+    }
+
+    private func filename(_ file: URL, label: String) -> some View {
+        HStack {
+            Text(label).foregroundStyle(.secondary).fixedSize()
+            Spacer(minLength: 8)
+            Text(file.lastPathComponent).lineLimit(1).truncationMode(.middle).help(file.lastPathComponent)
+        }
+        .font(.callout).accessibilityElement(children: .combine)
     }
 
     private var longEdgeText: Binding<String> {
@@ -127,18 +167,18 @@ struct StudioExport: View {
     }
 
     private var enlargement: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Upscaling").font(.headline)
-            Picker("Upscaling", selection: $editor.options.ai) {
-                Text("Faithful").tag(false)
-                Text("On-Device AI").tag(true)
-            }.labelsHidden().pickerStyle(.segmented)
-            if !editor.enlarging {
-                note("Upscaling applies only to photos you enlarge.")
-            } else if editor.options.ai {
-                note("AI can change textures. Check faces with the loupe before exporting.")
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Upscaling").font(.headline).accessibilityAddTraits(.isHeader)
+            InspectorSegments(
+                title: "Upscaling", selection: $editor.options.ai,
+                options: [(false, "Faithful"), (true, "On-Device AI")])
+            if editor.options.ai {
+                note(
+                    editor.exportAll
+                        ? "AI can change faces and lettering in enlarged photos."
+                        : "AI can change faces and lettering. Check them with the loupe.")
             } else {
-                note("Faithful enlarges your photo without generating new details.")
+                note("Faithful enlarges photos using existing pixels.")
             }
         }
     }
@@ -149,70 +189,64 @@ struct StudioExport: View {
     }
 }
 
-struct StudioOutputBar: View {
+struct ExportFooter: View {
     @ObservedObject var editor: Editor
-    let showingExport: Bool
-    let openExport: () -> Void
+
+    private var waitingForDepth: Bool {
+        editor.depthLoading && (editor.adjustments.usesDepth || editor.adjustments.development.needsFlash)
+    }
 
     private var format: String {
-        let type = editor.options.jpeg ? "JPEG" : "PNG"
-        return editor.enlarging && editor.options.ai ? type + " · AI" : type
+        let type = editor.options.jpeg ? "JPEG · \(Int(editor.options.quality.rounded()))%" : "PNG"
+        return (editor.excludesReference ? editor.options.scale != .original : editor.enlarging) && editor.options.ai
+            ? type + " · AI" : type
+    }
+
+    private var title: String {
+        guard editor.exportAll else { return "Export 1 Copy…" }
+        let count = editor.outputFiles.count
+        return count == 1 ? "Export 1 Photo…" : "Export \(count) Photos…"
     }
 
     var body: some View {
-        let size = Result { try editor.options.target(for: editor.displayedSize) }
-        VStack(alignment: .leading, spacing: 10) {
-            if showingExport {
-                if case .success(let target) = size {
-                    let megapixels = Double(target.width * target.height / 1_000_000).formatted(
-                        .number.locale(Locale(identifier: "en_US")).precision(.fractionLength(1)))
-                    HStack {
+        let size = editor.outputSize
+        VStack(alignment: .leading, spacing: 14) {
+            if case .success(let target?) = size {
+                let megapixels = Double(target.width * target.height / 1_000_000).formatted(
+                    .number.precision(.fractionLength(1)))
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 5) {
                         Text(target.pixels).monospacedDigit().font(.headline)
-                        Spacer()
-                        Text("\(megapixels) MP")
-                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("\(editor.exportAll ? "Reference" : "Output") \(target.pixels)")
+                        Text("\(format) · \(megapixels) MP").font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    Spacer(minLength: 0)
+                    Button("100% Loupe", systemImage: "plus.magnifyingglass", action: editor.showLoupe)
+                        .fixedSize().disabled(!editor.canExport || waitingForDepth)
+                        .help("Inspect the reference at the export size")
                 }
-                Button(action: editor.export) {
-                    if case .failure = size {
-                        Label("Check Export Size", systemImage: "exclamationmark.triangle")
-                            .frame(maxWidth: .infinity)
-                    } else {
-                        Label("Export a Copy…", systemImage: "square.and.arrow.up")
-                            .frame(maxWidth: .infinity)
-                    }
+                if editor.exportAll && editor.outputFiles.count > 1 {
+                    Text("Reference size shown. Other sizes may vary.").font(.callout).foregroundStyle(.secondary)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(editor.waitingForExport)
-            } else {
-                Button(action: openExport) {
-                    HStack {
-                        switch size {
-                        case .success(let target):
-                            Text(format).fontWeight(.medium)
-                            Spacer()
-                            Text(target.pixels).monospacedDigit().foregroundStyle(.secondary)
-                        case .failure:
-                            Label("Check Export Size", systemImage: "exclamationmark.triangle")
-                            Spacer()
-                        }
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    }.contentShape(Rectangle())
+                if waitingForDepth {
+                    Text("The loupe is available after depth analysis.").font(.callout).foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
-                .help("Change export options")
+            } else if case .success(nil) = size {
+                Text(format).font(.headline)
+                Text("Size is checked for each selected photo.").font(.callout).foregroundStyle(.secondary)
             }
-            if editor.batch.count > 1 || showingExport {
-                Button(action: editor.exportBatch) {
-                    Label(batchTitle, systemImage: "square.stack").frame(maxWidth: .infinity)
-                }.help("Export a batch with these settings (⇧⌘S)")
-                    .disabled(editor.waitingForExport)
+            Button {
+                if editor.exportAll { editor.exportBatch() } else { editor.export() }
+            } label: {
+                if case .failure = size {
+                    Label("Check Export Size", systemImage: "exclamationmark.triangle").frame(maxWidth: .infinity)
+                } else {
+                    Text(title).frame(maxWidth: .infinity)
+                }
             }
+            .buttonStyle(.borderedProminent).controlSize(.large)
+            .disabled(!editor.canExport)
         }
-    }
-
-    private var batchTitle: String {
-        editor.batch.count > 1 ? "Export \(editor.batch.count) Photos…" : "Export Batch…"
     }
 }

@@ -9,6 +9,7 @@ struct Welcome: View {
     let dropping: Bool
     let opening: Bool
     let choose: () -> Void
+    let openProject: () -> Void
     @AppStorage("Focale.didWelcome") private var didWelcome = false
     @State private var settled = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -42,8 +43,8 @@ struct Welcome: View {
             Text("Focale").font(.custom("Georgia", fixedSize: 36)).tracking(-1.6).padding(.top, 12)
             Text(
                 dropping
-                    ? "Release to open photos"
-                    : "Drop photos here to adjust focus, color, and resolution."
+                    ? "Release to open photos or a project"
+                    : "A private creative darkroom for your photos."
             )
             .font(.system(size: 16)).foregroundStyle(.secondary).padding(.top, 8)
             Button {
@@ -55,8 +56,10 @@ struct Welcome: View {
             }
             .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
             .controlSize(.large).padding(.top, 25).keyboardShortcut(.defaultAction)
-            Text("HEIC, JPEG, PNG, TIFF").foregroundStyle(.secondary)
-                .font(.callout).padding(.top, 12)
+            Button("Open Project…", action: openProject)
+                .buttonStyle(.link).padding(.top, 14)
+            Text("Drop a photo or .focale project here.").foregroundStyle(.secondary)
+                .font(.callout).padding(.top, 10)
             Spacer()
             Label("Processed on this Mac", systemImage: "lock")
                 .font(.callout).foregroundStyle(.secondary)

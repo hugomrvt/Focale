@@ -20,6 +20,7 @@ struct FocaleApp: App {
         .defaultSize(width: 1080, height: 750)
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
+            ToolbarCommands()
             CommandGroup(replacing: .appInfo) {
                 Button("About Focale") {
                     if let release = Bundle.main.object(forInfoDictionaryKey: "FocaleRelease") as? String {
@@ -36,36 +37,68 @@ struct FocaleApp: App {
             }
             CommandGroup(replacing: .undoRedo) {
                 Button(editor.undoTitle, action: editor.undo).keyboardShortcut("z")
-                    .disabled(!editor.canUndo || editor.mode == .original)
+                    .disabled(!editor.canUndo)
                 Button(editor.redoTitle, action: editor.redo).keyboardShortcut("z", modifiers: [.command, .shift])
-                    .disabled(!editor.canRedo || editor.mode == .original)
+                    .disabled(!editor.canRedo)
             }
             CommandGroup(replacing: .newItem) {
                 Button("Open Photos…", action: editor.choose).keyboardShortcut("o")
                     .disabled(editor.busy != nil)
+                Button("Open Project…", action: editor.chooseProject)
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
+                    .disabled(editor.busy != nil)
+                Button("Save Project…", action: editor.saveProject)
+                    .keyboardShortcut("s", modifiers: [.command, .option])
+                    .disabled(!editor.canExport)
+                Divider()
+                Button("Import Recipe…", action: editor.chooseRecipe).disabled(!editor.canUseRecipes)
+                Button("Save Recipe…", action: editor.saveRecipe).disabled(!editor.canUseRecipes)
+                Divider()
+                if editor.showingExport {
+                    Button("Cancel Export", action: editor.endExport)
+                        .disabled(editor.busy != nil || editor.inspecting)
+                } else {
+                    Button("Export…", action: editor.beginExport).disabled(!editor.canExport)
+                }
                 Button("Export a Copy…", action: editor.export).keyboardShortcut("s")
-                    .disabled(editor.engine == nil || editor.busy != nil || editor.waitingForExport)
+                    .disabled(!editor.canExport)
                 Button("Export Batch…", action: editor.exportBatch).keyboardShortcut(
                     "s", modifiers: [.command, .shift]
                 )
-                .disabled(editor.engine == nil || editor.busy != nil || editor.waitingForExport)
+                .disabled(!editor.canExport)
+                Button("Reveal Last Export") {
+                    if let url = editor.lastExport {
+                        if url.hasDirectoryPath {
+                            NSWorkspace.shared.open(url)
+                        } else {
+                            NSWorkspace.shared.activateFileViewerSelecting([url])
+                        }
+                    }
+                }
+                .disabled(editor.lastExport == nil)
             }
             CommandMenu("Photo") {
+                Button("Compare Recipes…") { editor.recipePreview = PortableRecipe.collection[0] }
+                    .disabled(!editor.canUseRecipes)
+                Divider()
                 ForEach(Array(Preview.allCases.enumerated()), id: \.offset) { index, mode in
-                    Button(mode.rawValue) { editor.mode = mode }
+                    Button(mode == .mask ? "Refine Mask" : mode.rawValue) { editor.selectPreview(mode) }
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
-                        .disabled(editor.engine == nil || editor.busy != nil)
+                        .disabled(!editor.canChangeView || (mode == .mask && editor.mode == .mask))
+                }
+                if editor.mode == .mask {
+                    Button("Done Refining Mask", action: editor.endMask).disabled(!editor.canChangeView)
                 }
                 Divider()
                 Button(editor.inspectorVisible ? "Hide Inspector" : "Show Inspector") {
                     editor.inspectorVisible.toggle()
                 }
                 .keyboardShortcut("i", modifiers: [.command, .option])
-                .disabled(editor.engine == nil)
+                .disabled(!editor.canChangeView || editor.mode == .mask)
                 Divider()
                 Button("Reset Adjustments", action: editor.reset)
                     .keyboardShortcut("r", modifiers: [.command, .shift])
-                    .disabled(editor.engine == nil || editor.busy != nil || editor.mode == .original)
+                    .disabled(!editor.canChangeView || editor.mode == .original)
             }
         }
     }
@@ -78,31 +111,56 @@ private struct Workspace: View {
     @State private var revealedOpening: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var body: some View {
-        ZStack {
-            if let preview = editor.loadingImage {
-                HStack(spacing: 0) {
-                    Image(decorative: preview, scale: 1).resizable().scaledToFit()
-                        .padding([.horizontal, .top], 16).padding(.bottom, 42)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color(white: 0.085))
-                    if editor.inspectorVisible {
-                        Rectangle().fill(.regularMaterial).frame(width: 300)
+    private var reference: some CustomizableToolbarContent {
+        ToolbarItem(id: "reference", placement: .navigation) {
+            if let name = editor.file?.lastPathComponent {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: name).font(.headline).truncationMode(.middle)
+                    if let project = editor.projectURL, !editor.showingExport {
+                        Text(project.lastPathComponent).truncationMode(.middle).font(.caption).foregroundStyle(
+                            .secondary)
+                    } else if !editor.referencePosition.isEmpty {
+                        Text(editor.referencePosition).font(.caption).foregroundStyle(.secondary)
                     }
                 }
-            } else if let engine = editor.engine, let photo = editor.image {
-                HStack(spacing: 0) {
-                    Viewer(editor: editor, engine: engine, photo: photo)
-                    if editor.inspectorVisible {
-                        Divider()
-                        Inspector(editor: editor, automatic: editor.automatic, session: inspectorSession)
-                    }
-                }
-            } else {
-                Welcome(dropping: dropping && editor.busy == nil, opening: editor.openingPhoto, choose: editor.choose)
+                .frame(maxWidth: 178, alignment: .leading).lineLimit(1)
+                .accessibilityElement(children: .combine).help(name)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .defaultCustomization(.visible, options: .alwaysAvailable)
+    }
+
+    var body: some View {
+        GeometryReader { workspace in
+            let inspectorWidth = min(368, max(320, (workspace.size.width * 0.32).rounded()))
+            ZStack {
+                if let preview = editor.loadingImage {
+                    HStack(spacing: 0) {
+                        Image(decorative: preview, scale: 1).resizable().scaledToFit()
+                            .padding([.horizontal, .top], 16).padding(.bottom, 42)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color(white: 0.085))
+                        if editor.inspectorVisible {
+                            Rectangle().fill(.regularMaterial).frame(width: inspectorWidth)
+                        }
+                    }
+                } else if let engine = editor.engine, let photo = editor.image {
+                    HStack(spacing: 0) {
+                        Viewer(editor: editor, engine: engine, photo: photo)
+                        if editor.inspectorVisible {
+                            Divider()
+                            Inspector(editor: editor, automatic: editor.automatic, session: inspectorSession)
+                                .frame(width: inspectorWidth)
+                        }
+                    }
+                } else {
+                    Welcome(
+                        dropping: dropping && editor.busy == nil, opening: editor.openingPhoto, choose: editor.choose,
+                        openProject: editor.chooseProject)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
         .disabled(editor.busy != nil)
         .overlay {
             if let busy = editor.busy,
@@ -186,6 +244,9 @@ private struct Workspace: View {
                     if !$0 { editor.batchReport = nil }
                 })
         ) {
+            if !editor.failedURLs.isEmpty {
+                Button("Retry Failed Only…", action: editor.retryFailed)
+            }
             if let folder = editor.batchFolder {
                 Button("Open Folder") { NSWorkspace.shared.open(folder) }
             }
@@ -193,43 +254,89 @@ private struct Workspace: View {
         } message: {
             Text(editor.batchReport ?? "")
         }
-        .toolbar {
+        .navigationTitle(editor.projectURL?.lastPathComponent ?? editor.file?.lastPathComponent ?? "Focale")
+        .sheet(item: $editor.recipePreview) { recipe in
+            RecipeComparison(editor: editor, initial: recipe)
+        }
+        .onKeyPress(.escape) {
+            guard editor.busy == nil, !editor.inspecting, editor.recipePreview == nil else { return .ignored }
+            if editor.waitingForExport {
+                editor.cancelWaitingExport()
+            } else if editor.showingExport {
+                editor.endExport()
+            } else if editor.focusHint != nil && editor.tool == .select {
+                editor.dismissFocusHint()
+            } else if editor.mode == .mask {
+                editor.endMask()
+            } else {
+                return .ignored
+            }
+            return .handled
+        }
+        .toolbar(id: "Focale.editor") {
             if editor.engine != nil {
-                ToolbarItem(placement: .navigation) {
-                    Button(action: editor.choose) {
-                        Label("Open", systemImage: "folder").labelStyle(.titleAndIcon)
-                    }.help("Open another photo (⌘O)")
-                        .disabled(editor.busy != nil)
+                if #available(macOS 26, *) {
+                    reference.sharedBackgroundVisibility(.hidden)
+                } else {
+                    reference
                 }
-                ToolbarItemGroup(placement: .navigation) {
+                ToolbarItem(id: "open") {
+                    Button("Open Photos…", systemImage: "folder", action: editor.choose)
+                        .disabled(editor.busy != nil).help("Open photos (⌘O)")
+                }
+                .defaultCustomization(.hidden)
+                ToolbarItem(id: "undo") {
                     Button(editor.undoTitle, systemImage: "arrow.uturn.backward", action: editor.undo)
-                        .labelStyle(.iconOnly)
-                        .disabled(!editor.canUndo || editor.mode == .original).help("\(editor.undoTitle) (⌘Z)")
+                        .disabled(!editor.canUndo).help("\(editor.undoTitle) (⌘Z)")
+                }
+                .defaultCustomization(.hidden)
+                ToolbarItem(id: "redo") {
                     Button(editor.redoTitle, systemImage: "arrow.uturn.forward", action: editor.redo)
+                        .disabled(!editor.canRedo).help("\(editor.redoTitle) (⇧⌘Z)")
+                }
+                .defaultCustomization(.hidden)
+                ToolbarItem(id: "preview", placement: .principal) {
+                    if editor.showingExport {
+                        Text("Edited Photo").padding(.horizontal, 10)
+                    } else if editor.mode == .mask {
+                        Label("Refine Mask", systemImage: "paintbrush").labelStyle(.titleAndIcon).padding(
+                            .horizontal, 10)
+                    } else {
+                        Picker("Preview", selection: Binding(get: { editor.mode }, set: editor.selectPreview)) {
+                            ForEach([Preview.original, .portrait, .split], id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                        .labelsHidden().pickerStyle(.segmented).fixedSize()
+                        .disabled(!editor.canChangeView)
+                    }
+                }
+                ToolbarItem(id: "inspector", placement: .primaryAction) {
+                    if editor.mode == .mask {
+                        Button("Export…", action: editor.beginExport).disabled(!editor.canExport)
+                    } else if !editor.showingExport {
+                        Button(
+                            editor.inspectorVisible ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.right"
+                        ) {
+                            editor.inspectorVisible.toggle()
+                        }
                         .labelStyle(.iconOnly)
-                        .disabled(!editor.canRedo || editor.mode == .original).help("\(editor.redoTitle) (⇧⌘Z)")
+                        .help(editor.inspectorVisible ? "Hide the inspector (⌥⌘I)" : "Show the inspector (⌥⌘I)")
+                        .disabled(!editor.canChangeView)
+                    }
                 }
-                ToolbarItem(placement: .principal) {
-                    Picker("Preview", selection: $editor.mode) {
-                        ForEach(Preview.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }.labelsHidden().pickerStyle(.segmented).fixedSize()
-                        .disabled(editor.busy != nil)
+                .defaultCustomization(.visible, options: .alwaysAvailable)
+                ToolbarItem(id: "action", placement: .primaryAction) {
+                    if editor.showingExport {
+                        Button("Cancel", action: editor.endExport)
+                            .disabled(editor.busy != nil || editor.inspecting).help("Cancel export (Esc)")
+                    } else if editor.mode == .mask {
+                        Button("Done", action: editor.endMask).buttonStyle(.borderedProminent)
+                            .disabled(!editor.canChangeView).help("Finish refining the mask (Esc)")
+                    } else {
+                        Button("Export…", action: editor.beginExport).buttonStyle(.borderedProminent)
+                            .disabled(!editor.canExport).help("Choose export settings and photos")
+                    }
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    Button(action: editor.export) {
-                        Label("Export…", systemImage: "square.and.arrow.up")
-                            .labelStyle(.titleAndIcon)
-                    }.buttonStyle(.borderedProminent).help("Export a copy (⌘S)")
-                        .disabled(editor.busy != nil || editor.waitingForExport)
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button(
-                        editor.inspectorVisible ? "Hide Inspector" : "Show Inspector",
-                        systemImage: "sidebar.right"
-                    ) { editor.inspectorVisible.toggle() }
-                    .labelStyle(.iconOnly)
-                    .help(editor.inspectorVisible ? "Hide the inspector (⌥⌘I)" : "Show the inspector (⌥⌘I)")
-                }
+                .defaultCustomization(.visible, options: .alwaysAvailable)
             }
         }
     }

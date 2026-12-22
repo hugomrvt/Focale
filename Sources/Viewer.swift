@@ -27,16 +27,26 @@ struct Viewer: View {
     @State private var imageFrame = CGRect.zero
     @State private var panOrigin: CGPoint?
     @State private var pinch: (zoom: Double, point: CGPoint, location: CGPoint)?
+    @State private var savedCenters: [Surface: CGPoint] = [:]
+
+    private enum Surface { case photo, mask, export }
+    private struct CanvasLayout: Equatable {
+        let surface: Surface
+        let viewport: CGSize
+        let size: CGSize
+    }
 
     private var layout: Framing.Layout { editor.adjustments.framing.layout(for: engine.size) }
     private var visiblePhoto: CGImage {
         if original { return editor.referenceImage ?? engine.original }
-        if editor.showClipping && editor.mode != .mask, let warning = editor.clippingImage { return warning }
+        if !editor.showingExport && editor.showClipping && editor.mode != .mask, let warning = editor.clippingImage {
+            return warning
+        }
         return photo
     }
 
-    private var original: Bool { editor.mode == .original || editor.peeking }
-    private var split: Bool { editor.mode == .split && !original && !editor.isPreparingMask }
+    private var original: Bool { !editor.showingExport && (editor.mode == .original || editor.peeking) }
+    private var split: Bool { !editor.showingExport && editor.mode == .split && !original && !editor.isPreparingMask }
     private var comparisonSource: CGImage? {
         editor.comparison == .original ? (editor.referenceImage ?? engine.original) : editor.comparisonImage
     }
@@ -45,12 +55,22 @@ struct Viewer: View {
     }
 
     private var canFocus: Bool {
-        !editor.isPreparingMask && (editor.adjustments.needsFocus || editor.mode == .mask)
+        !editor.showingExport && !editor.isPreparingMask && (editor.adjustments.needsFocus || editor.mode == .mask)
     }
 
     private var brushLabel: String {
         let sharp = dragging ? editor.adjustments.strokes.last?.sharp : nil
         return (sharp ?? ((editor.tool == .sharp) != optionDown)) ? "Sharp" : "Blur"
+    }
+
+    private var canvasHint: String {
+        if editor.showingExport || original || editor.isPreparingMask { return "" }
+        if split {
+            return "\(editor.comparison.rawValue) left, Edited right. Use left and right arrows to move the divider."
+        }
+        if radial { return "Use the arrow keys to move radial focus." }
+        if editor.painting { return "Drag to paint \(brushLabel). Hold Option to switch brushes." }
+        return "Hold the Space bar to see the original."
     }
 
     var body: some View {
@@ -76,7 +96,7 @@ struct Viewer: View {
                     .keyboardShortcut(.return, modifiers: .command)
                     .help("Use radial focus at the last click (⌘Return)")
                     Button(action: editor.dismissFocusHint) {
-                        Image(systemName: "xmark.circle.fill")
+                        Image(systemName: "xmark.circle.fill").frame(width: 28, height: 28).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityLabel("Dismiss focus suggestion").keyboardShortcut(.cancelAction)
                 }
@@ -104,6 +124,7 @@ struct Viewer: View {
         }
         .onChange(of: ObjectIdentifier(engine), initial: true) { _, _ in
             marker = nil
+            savedCenters = [:]
             depthCheck = editor.depthAvailable && !editor.depthLoading
             focused = true
         }
@@ -117,11 +138,13 @@ struct Viewer: View {
                 }
             }
         }
-        .onChange(of: editor.mode) { _, _ in
+        .onChange(of: editor.showingExport ? nil : editor.mode) { _, _ in
             if dragging { ignoreDrag = true }
             editor.peeking = false
+            cursor = nil
             marker = nil
-            focused = true
+            // Keep the window's Escape route active unless the size field needs correction.
+            focused = !editor.showingExport || (try? editor.options.target(for: editor.displayedSize)) != nil
         }
         .onChange(of: editor.adjustments.radial) { _, enabled in
             if enabled && editor.focusHint != nil { editor.dismissFocusHint() }
@@ -158,23 +181,16 @@ struct Viewer: View {
     }
 
     private var infoBar: some View {
-        HStack(spacing: 10) {
-            if let index = editor.batch.firstIndex(where: { $0 == editor.file }) {
-                let name = "Reference \(index + 1) of \(editor.batch.count)"
-                ViewThatFits(in: .horizontal) {
-                    Label(name, systemImage: "square.stack").fixedSize()
-                    Text(name).fixedSize()
-                    Label("\(index + 1)/\(editor.batch.count)", systemImage: "square.stack").fixedSize()
-                }
-                .accessibilityLabel(name).help(name)
-            }
+        HStack(spacing: 6) {
             if editor.isPreparingMask && !original {
-                Label("Preparing mask…", systemImage: "circle.dotted").lineLimit(1)
+                Label(editor.mode == .mask ? "Preparing mask…" : "Preparing photo…", systemImage: "circle.dotted")
+                    .lineLimit(1)
             } else if marker?.phase == .selecting {
                 Label("Selecting subject…", systemImage: "viewfinder").lineLimit(1)
             } else if original {
                 Text("Original").fontWeight(.medium)
             } else if split {
+                Text("Left").accessibilityHidden(true)
                 Picker("Left Image", selection: $editor.comparison) {
                     ForEach(Comparison.allCases, id: \.self) { comparison in
                         if (comparison != .uniform || editor.adjustments.portraitEnabled)
@@ -184,7 +200,7 @@ struct Viewer: View {
                         }
                     }
                 }
-                .labelsHidden().pickerStyle(.menu).buttonStyle(.bordered).controlSize(.small).frame(width: 158)
+                .labelsHidden().pickerStyle(.menu).buttonStyle(.bordered).frame(width: 168)
                 .help("Choose a reference for the left side of the divider")
                 if editor.comparison != .original && editor.comparisonImage == nil {
                     ProgressView().controlSize(.small).accessibilityLabel("Preparing comparison")
@@ -230,29 +246,35 @@ struct Viewer: View {
                     toolLabel("Pan", icon: "hand.raised")
                 }
             }
+            let size = layout.size
+            let source = size == engine.size ? "Source" : "Crop"
             ViewThatFits(in: .horizontal) {
-                Text("\(Int(layout.size.width)) × \(Int(layout.size.height))")
+                Text("\(source) \(Int(size.width)) × \(Int(size.height)) px")
                     .monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                    .help("Photo dimensions before resizing in Export")
                 Color.clear.frame(width: 0, height: 0)
             }.layoutPriority(-2)
             Button {
                 editor.zoom = max(1, editor.zoom - 0.5)
             } label: {
-                Image(systemName: "minus.magnifyingglass")
-            }.disabled(editor.zoom <= 1).accessibilityLabel("Zoom Out").keyboardShortcut("-")
+                Image(systemName: "minus.magnifyingglass").frame(width: 28, height: 28).contentShape(Rectangle())
+            }.disabled(editor.zoom <= 1).accessibilityLabel("Zoom Out").help("Zoom out (⌘−)").keyboardShortcut("-")
             Button {
                 editor.zoom = 1
             } label: {
                 Text(editor.zoom == 1 ? "Fit" : String(format: "× %.1f", editor.zoom))
-                    .monospacedDigit().frame(width: 48)
-            }.help("Fit photo to window (⌘0)").keyboardShortcut("0")
+                    .monospacedDigit().frame(width: 48, height: 28).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Fit Photo to Window")
+            .accessibilityValue(editor.zoom == 1 ? "Fit" : String(format: "%.1f times fit", editor.zoom))
+            .help("Fit photo to window (⌘0)").keyboardShortcut("0")
             Button {
                 editor.zoom = min(5, editor.zoom + 0.5)
             } label: {
-                Image(systemName: "plus.magnifyingglass")
-            }.disabled(editor.zoom >= 5).accessibilityLabel("Zoom In").keyboardShortcut("+")
+                Image(systemName: "plus.magnifyingglass").frame(width: 28, height: 28).contentShape(Rectangle())
+            }.disabled(editor.zoom >= 5).accessibilityLabel("Zoom In").help("Zoom in (⌘+)").keyboardShortcut("+")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.borderless)
         .font(.callout).padding(.horizontal, 18).frame(height: 42)
     }
 
@@ -267,6 +289,7 @@ struct Viewer: View {
     private func canvas(_ viewport: CGSize, reader: ScrollViewProxy) -> some View {
         let scale = min(viewport.width / layout.size.width, viewport.height / layout.size.height) * editor.zoom
         let size = CGSize(width: layout.size.width * scale, height: layout.size.height * scale)
+        let surface: Surface = editor.showingExport ? .export : (editor.mode == .mask ? .mask : .photo)
         return ScrollView([.horizontal, .vertical]) {
             picture(size, viewport: viewport, reader: reader)
                 .onGeometryChange(for: CGRect.self) {
@@ -288,17 +311,28 @@ struct Viewer: View {
                 if let pinch { editor.zoom = min(5, max(1, pinch.zoom * gesture.magnification)) }
             }.onEnded { _ in pinch = nil }
         )
-        .onChange(of: size) { _, newSize in
+        .onChange(of: CanvasLayout(surface: surface, viewport: viewport, size: size)) { previous, _ in
+            // Opening an inspector can resize the canvas. Keep the same detail under the center.
+            let current = normalized(CGPoint(x: previous.viewport.width / 2, y: previous.viewport.height / 2))
+            let point: CGPoint
+            if previous.surface != surface {
+                if savedCenters[surface] == nil { savedCenters[previous.surface] = current }
+                point = savedCenters.removeValue(forKey: surface) ?? current
+            } else if previous.viewport != viewport {
+                point = current
+            } else {
+                let target = editor.adjustments.radial ? editor.adjustments.center : editor.adjustments.focusPoint
+                point = pinch?.point ?? target.map(layout.displayPoint) ?? current
+            }
             guard editor.zoom > 1 else { return }
             let center = CGPoint(x: viewport.width / 2, y: viewport.height / 2)
-            let target = editor.adjustments.radial ? editor.adjustments.center : editor.adjustments.focusPoint
-            let point = pinch?.point ?? target.map(layout.displayPoint) ?? normalized(center)
             let location = pinch?.location ?? center
-            let offset = CGPoint(x: newSize.width * point.x - location.x, y: newSize.height * point.y - location.y)
-            scroll(reader, size: newSize, viewport: viewport, offset: offset)
+            let offset = CGPoint(x: size.width * point.x - location.x, y: size.height * point.y - location.y)
+            scroll(reader, size: size, viewport: viewport, offset: offset)
         }
         .focusable().focused($focused)
         .onKeyPress(.space, phases: [.down, .repeat, .up]) { press in
+            guard !editor.showingExport else { return .ignored }
             if press.phase == .up {
                 editor.peeking = false
                 return .handled
@@ -335,12 +369,15 @@ struct Viewer: View {
 
     private func picture(_ size: CGSize, viewport: CGSize, reader: ScrollViewProxy) -> some View {
         let frame = ZStack {
-            if split, let source = comparisonSource {
+            if editor.showingExport && editor.isPreparingMask {
+                // The last rendered frame still contains the mask while Export is opening.
+                ProgressView()
+            } else if split, let source = comparisonSource {
                 comparison(source, size: size, viewport: viewport)
             } else {
                 Image(decorative: visiblePhoto, scale: 1).resizable()
             }
-            if !split && !original && !editor.isPreparingMask {
+            if !split && !original && !editor.isPreparingMask && !editor.showingExport {
                 if editor.painting, let cursor {
                     let diameter =
                         editor.brushSize / 100 * min(engine.size.width, engine.size.height) * size.width
@@ -379,8 +416,10 @@ struct Viewer: View {
         }
         .gesture(photoGesture(size, viewport: viewport, reader: reader))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Photo, " + (original ? "Original" : editor.mode.rawValue))
-        .accessibilityHint("Hold the Space bar to see the original.")
+        .accessibilityLabel(
+            editor.showingExport ? "Export preview" : "Photo, " + (original ? "Original" : editor.mode.rawValue)
+        )
+        .accessibilityHint(canvasHint)
         .help(editor.file?.lastPathComponent ?? "")
         return Group {
             if split {
@@ -438,8 +477,10 @@ struct Viewer: View {
                 .mask(alignment: .leading) { Rectangle().frame(width: x) }
             Image(decorative: visiblePhoto, scale: 1).resizable()
                 .mask(alignment: .trailing) { Rectangle().frame(width: size.width - x) }
-            Rectangle().fill(.white).frame(width: 2).position(x: x, y: size.height / 2)
-            let diameter = min(34, width, height)
+            Rectangle().fill(.white).frame(width: 2)
+                .background(Color.black.opacity(contrast == .increased ? 1 : 0.45).padding(.horizontal, -1))
+                .position(x: x, y: size.height / 2)
+            let diameter = min(36, width, height)
             if diameter >= 24 {
                 let center = min(left + width - diameter / 2, max(left + diameter / 2, x))
                 Image(systemName: "arrow.left.and.right")
@@ -461,7 +502,7 @@ struct Viewer: View {
     private func comparisonLabel(_ title: String) -> some View {
         ViewThatFits(in: .horizontal) {
             Text(title).font(.caption.bold()).fixedSize().padding(7)
-                .background(.black.opacity(0.65), in: Capsule()).padding(.horizontal, 10)
+                .background(.black.opacity(contrast == .increased ? 1 : 0.75), in: Capsule()).padding(.horizontal, 10)
             Color.clear.frame(width: 0, height: 0)
         }
     }
@@ -470,7 +511,7 @@ struct Viewer: View {
         DragGesture(minimumDistance: 0, coordinateSpace: .named("viewport"))
             .updating($dragging) { _, flag, _ in flag = true }
             .onChanged { drag in
-                focused = true
+                if !editor.showingExport { focused = true }
                 if editor.peeking || editor.isPreparingMask { ignoreDrag = true }
                 guard !ignoreDrag else { return }
                 if marker != nil { marker = nil }
@@ -478,7 +519,7 @@ struct Viewer: View {
                 if split {
                     let fraction = (drag.location.x - max(0, imageFrame.minX)) / max(1, min(size.width, viewport.width))
                     editor.split = min(0.975, max(0.025, fraction))
-                } else if !original && editor.painting {
+                } else if !editor.showingExport && !original && editor.painting {
                     cursor = CGPoint(x: drag.location.x - imageFrame.minX, y: drag.location.y - imageFrame.minY)
                     editor.paint(at: point, inverted: NSEvent.modifierFlags.contains(.option))
                 } else if radial {
@@ -607,9 +648,11 @@ private struct ExportReceipt: View {
                 dismiss()
             }
             .fixedSize().focused($focused, equals: .reveal).accessibilityFocused($reading, equals: .reveal)
-            Button(action: dismiss) { Image(systemName: "xmark.circle.fill") }
-                .buttonStyle(.plain).accessibilityLabel("Dismiss export confirmation")
-                .focused($focused, equals: .close).accessibilityFocused($reading, equals: .close)
+            Button(action: dismiss) {
+                Image(systemName: "xmark.circle.fill").frame(width: 28, height: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityLabel("Dismiss export confirmation")
+            .focused($focused, equals: .close).accessibilityFocused($reading, equals: .close)
         }
         .padding(12).background(.regularMaterial, in: Capsule())
         .onAppear { AccessibilityNotification.Announcement(message).post() }

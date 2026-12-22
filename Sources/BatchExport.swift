@@ -7,11 +7,14 @@ struct BatchResult: Sendable {
     var fallbacks = 0
     var flashFallbacks = 0
     var failures: [String] = []
+    var failedURLs: [URL] = []
     var cancelled = false
+    var remaining = 0
 
     var report: String {
         var summary = cancelled ? "Stopped · \(exported) saved" : exported == 0 ? "No files saved" : "\(exported) saved"
         if !failures.isEmpty { summary += " · \(failures.count) failed" }
+        if remaining > 0 { summary += " · \(remaining) skipped" }
         if fallbacks > 0 { summary += "\nUniform blur without depth · \(fallbacks)" }
         if flashFallbacks > 0 { summary += "\nMask-based flash without depth · \(flashFallbacks)" }
         if !failures.isEmpty {
@@ -87,8 +90,11 @@ enum BatchExport {
                 if isReference { result.exportedReference = true }
             } catch is CancellationError {
                 result.cancelled = true
+                // Include the interrupted photo. Only actual failures can be retried.
+                result.remaining = files.count - index
                 break
             } catch {
+                result.failedURLs.append(file)
                 result.failures.append("\(file.lastPathComponent) — \(error.localizedDescription)")
             }
         }

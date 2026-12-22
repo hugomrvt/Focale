@@ -1,7 +1,7 @@
 import CoreGraphics
 import CoreImage
 
-struct MaskStroke: Equatable, Sendable {
+struct MaskStroke: Codable, Equatable, Sendable {
     let sharp: Bool
     let diameter: Double
     var points: [CGPoint]

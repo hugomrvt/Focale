@@ -1,6 +1,10 @@
 # Focale
 
-A native macOS photo editor for portraits, film color and print textures. Open a photo, choose what stays sharp and export a new copy. Depth estimation and upscaling run on your Mac.
+**Make your photos feel like photographs.**
+
+Focale is a free, open-source creative darkroom for Mac. Choose where the focus falls, explore film-inspired colors and finish with textured prints and frames. Editing, depth estimation and upscaling run on your Mac.
+
+No account. No subscription. No photo uploads.
 
 **macOS 14+ · Apple silicon and Intel · Swift 6 · MIT**
 
@@ -22,21 +26,35 @@ Each print below starts from the same photo. The three edits share the default p
 
 The demonstration portrait is synthetic. Focale produced the three edits and the editor preview. [Download the sample](Docs/Images/original.jpg) to try the controls.
 
+## One photo, four looks
+
+In the 1.1.2 preview, open **Looks → Recipes**. Compare your current edit with Mediterranean 94, Tokyo After Dark or Paris in November. Pick any of ten recipes, change the film or paper and save your own version.
+
+![Four previews of a harbor portrait with different cameras, films and print finishes](Docs/Images/recipes.png)
+
+| To keep | Choose | What you get |
+| --- | --- | --- |
+| An editable Mac project | Save Project… (⌥⌘S) | A `.focale` file with adjustments, mask strokes, crop, export options and a reference to the original. Keep both files together. |
+| A look for another photo | Save Recipe… | A `.focalerecipe` file with color, optics, print and portrait settings. The photo, path, focus point, crop and mask stay private. |
+| Four labeled previews | Save Contact Sheet… | One PNG containing your photo in four looks. |
+| A finished photo | Export a Copy… (⌘S) | A full render at your chosen size. |
+
 ## Try your first edit
 
 1. Drag a JPEG, HEIC, PNG or TIFF into Focale. The app detects a subject and looks for embedded depth. If needed, it estimates depth locally.
-2. Open **Portrait** and click the subject. Lower the ƒ-number for stronger blur. Use **Mask** to brush back fine detail, or turn off **Blur** to work on color alone.
-3. In **Styles → Cameras**, try **Velvet 400**. Choose a different film or adjust its intensity. In **Prints**, try **Sage** and change the frame independently.
-4. Press **⌘3** and drag the divider. Select **No Print** to judge the finish while keeping the camera, film and portrait settings.
-5. In **Export**, inspect fine details with **100% Loupe**. Press **⌘S** to save a copy. Export before closing the photo. Individual edits live in memory during the session.
+2. In **Focus**, click the subject or drag a **Radial** focus area. **Background Blur** starts at ƒ/2.8. Try ƒ/5.6 and compare the ferry. Use **Refine Mask** to brush back fine detail. Choose **Done** to return.
+3. In **Looks → Cameras**, try **Velvet 400**. Adjust the intensity below the previews or choose **Camera & Film** to change the film. In **Print**, try **Sage** and adjust its frame under **Frame & Texture**.
+4. Open **Edit Summary** to review your settings or jump to a tool. Press **⌘3** and drag the divider. Select **No Print** to judge the finish while keeping the camera, film and portrait settings.
+5. Choose **Export…** to inspect details with **100% Loupe** and confirm the output size. Select **This Photo** for a copy or explicitly select the batch. **⌘S** always saves one edited copy. Save a project before closing if you want to resume editing.
 
 ## Inside the editor
 
 | Workspace | Controls |
 | --- | --- |
-| Styles | 16 camera and film combinations, six film stocks, eight prints, five frames, favorites and saved styles |
-| Adjust | Histogram, clipping warnings, light and color, five-point luminance curve, crop, detail, optics, film grain, light leaks and direct flash |
-| Portrait | Subject or radial focus, depth progression, three bokeh styles, background adjustments and two mask brushes |
+| Focus | Subject or radial focus, depth progression, three bokeh styles, background adjustments and two mask brushes |
+| Looks | Ten shareable recipes, 16 camera and film combinations, three additional digital camera profiles, six film stocks, favorites and saved styles |
+| Print | Eight paper and color finishes, five frames, grain, motion, dust, scratches and adjustable light effects |
+| Develop | Histogram, clipping warnings, light and color, five-point luminance curve, crop, detail, optics, film grain, light leaks and direct flash |
 | Export | JPEG or transparent PNG, original size, custom long edge, 2× and 4× upscaling, a detail loupe and batch export |
 
 **Faithful** uses Lanczos resampling and adjustable sharpening. **On-Device AI** reconstructs detail with Real-ESRGAN and can alter lettering or faces. Check the loupe before exporting. Enlargements are limited to 64 megapixels and 16,384 pixels per side. AI enlargement is limited to 4×.
@@ -63,11 +81,12 @@ If you have 1.1.0, install 1.1.1 manually once. Open the DMG and drag Focale to 
 
 The same image pipeline serves the preview, loupe and export. The preview uses a smaller image during interaction. Export starts from the full-resolution source.
 
+- [PhotoProject](Sources/PhotoProject.swift) checks the source filename and SHA-256 digest when reopening a project. [PortableRecipe](Sources/PortableRecipe.swift) carries reusable settings between compatible editors.
 - [PortraitEngine](Sources/PortraitEngine.swift) coordinates Vision selection, [depth](Sources/DepthMap.swift), [progressive blur](Sources/ProgressiveBlur.swift) and rendering.
 - [Development](Sources/Development.swift) combines [camera and film responses](Sources/PhotoProfiles.swift), [print color](Sources/PrintLook.swift), [textures](Sources/PrintTextures.swift) and [frames](Sources/PrintFrame.swift).
 - [SuperResolution](Sources/SuperResolution.swift) processes overlapping tiles. [BatchExport](Sources/BatchExport.swift) prepares each photo separately and numbers duplicate output names.
 
-Focale does not upload photos or collect analytics. The app stores saved styles, favorites and the secret look unlock in local preferences. Manual update requests go to GitHub without photos or editing data. A folder you choose for export may sync through your own storage provider.
+Focale does not upload photos or collect analytics. The app stores saved styles, favorites, the last editing tab and the secret look unlock in local preferences. Manual update requests go to GitHub without photos or editing data. A folder you choose for projects, recipes or exports may sync through your own storage provider.
 
 ## Feedback and license
 

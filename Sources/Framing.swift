@@ -1,7 +1,7 @@
 import CoreImage
 import Foundation
 
-enum CropRatio: String, CaseIterable, Sendable {
+enum CropRatio: String, Codable, CaseIterable, Sendable {
     case original = "Original"
     case free = "Free"
     case square = "1:1"
@@ -21,7 +21,7 @@ enum CropRatio: String, CaseIterable, Sendable {
 }
 
 // Each photo has its own crop. Selections use the oriented original’s coordinates.
-struct Framing: Equatable, Sendable {
+struct Framing: Codable, Equatable, Sendable {
     var ratio: CropRatio = .original
     var turns = 0
     var straighten = 0.0

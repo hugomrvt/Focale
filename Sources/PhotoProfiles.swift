@@ -4,6 +4,7 @@ import Foundation
 enum CameraProfile: String, Codable, CaseIterable, Sendable {
     case neutral, leicaM3, leicaM6, leicaQ, contaxT2, yashicaT4, olympusMju, canonAE1, nikonFM2, pentaxK1000
     case hasselblad500, mamiya7, pentax67, funSaver, holga, lca
+    case pocketCCD, nightCompact, studioDigital
 
     var name: String {
         switch self {
@@ -23,6 +24,9 @@ enum CameraProfile: String, Codable, CaseIterable, Sendable {
         case .funSaver: "Kodak FunSaver"
         case .holga: "Holga"
         case .lca: "Lomo LC-A"
+        case .pocketCCD: "Pocket CCD"
+        case .nightCompact: "Night Compact"
+        case .studioDigital: "Studio Digital"
         }
     }
 
@@ -58,6 +62,12 @@ enum CameraProfile: String, Codable, CaseIterable, Sendable {
             Optics(vignette: 70, edge: 37, halation: 10, leak: 51, flash: 48, plastic: 0.75)
         case .holga:
             Optics(clarity: -12, vignette: 96, edge: 90, fringe: 32, bloom: 23, leak: 82, plastic: 1)
+        case .pocketCCD:
+            Optics(clarity: 17, sharpness: 42, vignette: 17, fringe: 15, flash: 22, cool: 0.075)
+        case .nightCompact:
+            Optics(sharpness: 18, vignette: 38, edge: 24, bloom: 27, glare: 16, flash: 82, lift: 0.03, cool: 0.08)
+        case .studioDigital:
+            Optics(clarity: 12, sharpness: 28, vignette: 4, rollOff: 0.50, gold: 0.032, pastel: 0.32)
         case .lca:
             Optics(vignette: 87, edge: 55, fringe: 21, leak: 65, plastic: 0.82)
         }

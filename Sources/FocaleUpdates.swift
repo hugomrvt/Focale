@@ -27,7 +27,7 @@ final class FocaleUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
         if editor.hasUnexportedEdits {
             let alert = NSAlert()
             alert.messageText = "Check for updates?"
-            alert.informativeText = "Installing an update restarts Focale. Export any edits you want to keep first."
+            alert.informativeText = "Installing an update restarts Focale. Save your project or export a copy first."
             alert.addButton(withTitle: "Check for Updates")
             alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
             guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -64,11 +64,14 @@ final class FocaleUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
         if editor.hasUnexportedEdits {
             let alert = NSAlert()
             alert.messageText = "Focale is ready to update"
+            let project = editor.projectURL != nil
             alert.informativeText =
-                "Export your edits, then choose Focale → Restart to Finish Updating."
+                "Save your edits, then choose Focale → Restart to Finish Updating."
             alert.addButton(withTitle: "Restart Later").keyEquivalent = "\u{1b}"
-            alert.addButton(withTitle: "Export a Copy…")
-            if alert.runModal() == .alertSecondButtonReturn { editor.export() }
+            alert.addButton(withTitle: project ? "Save Project…" : "Export a Copy…")
+            if alert.runModal() == .alertSecondButtonReturn {
+                if project { editor.saveProject() } else { editor.export() }
+            }
             return
         }
         self.restart = nil

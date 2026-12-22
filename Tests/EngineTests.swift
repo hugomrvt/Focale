@@ -25,6 +25,8 @@ struct EngineTests {
             try checkMissingUpscaler(engine, in: directory)
             return
         }
+        try await testProjects(source: source)
+        try testPortableRecipes(engine)
         precondition(engine.size == CGSize(width: 720, height: 1620))
         precondition(engine.original.width < 720 && engine.original.height == 1500)
         var settings = Adjustments(center: CGPoint(x: 0.3, y: 0.25), radius: 18, radial: true)
@@ -135,6 +137,7 @@ struct EngineTests {
             precondition(saved == [0, 1, 1, 2][index - 1])
         }
         precondition(batch.exported == 3 && batch.exportedReference && batch.failures.count == 1 && !batch.cancelled)
+        precondition(batch.failedURLs == [existing] && batch.remaining == 0)
         precondition((try? Data(contentsOf: existing)) == sentinel)
         func output(_ name: String) -> CGImage {
             let file = folder.appendingPathComponent(name + ".png")
@@ -161,6 +164,8 @@ struct EngineTests {
             }
         }.value
         precondition(cancelled.exported == 1 && cancelled.cancelled && cancelled.failures.isEmpty)
+        precondition(cancelled.failedURLs.isEmpty && cancelled.remaining == 1)
+        precondition(cancelled.report.hasPrefix("Stopped · 1 saved · 1 skipped"))
         precondition(!cancelled.exportedReference)
         let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         precondition(!names.contains("hard - Portrait.jpg") && !names.contains { $0.hasPrefix(".focale-") })
@@ -297,6 +302,7 @@ struct EngineTests {
         let invalid = source.deletingLastPathComponent().appendingPathComponent("absent.jpg")
         editor.load([invalid, source]) { preconditionFailure("Reset cleared edits") }
         try await settle()
+        precondition(editor.referencePosition == "Reference 2 · 2 selected")
         precondition(editor.file == source && editor.batch.count == 2 && !editor.canUndo && !editor.canRedo)
         editor.adjustments.framing = Framing(ratio: .square, turns: 1)
         editor.adjustments.portraitEnabled = false
@@ -368,9 +374,12 @@ struct EngineTests {
         editor.save(to: target, using: fallback)
         try await settle()
         precondition(editor.saved == target && editor.hasUnexportedEdits && editor.savedWithoutDepth)
+        editor.beginExport()
         editor.save(to: target)
         try await settle()
         precondition(editor.saved == target && !editor.hasUnexportedEdits)
+        editor.saved = nil
+        precondition(!editor.showingExport && editor.lastExport == target)
         print("OK • single export protects other originals in the batch and their links")
         editor.adjustments.development.exposure = 0.4
         editor.load([invalid]) { true }
@@ -382,12 +391,31 @@ struct EngineTests {
         editor.undo()
         precondition(!editor.hasUnexportedEdits)
         editor.redo()
+        // A tight reference crop would exceed 4×. The selected file only needs downsampling.
+        editor.adjustments.framing = Framing(ratio: .free, width: 10, height: 10)
+        editor.options = ExportOptions(scale: .custom, longEdge: 700, ai: true)
+        precondition((try? editor.options.target(for: editor.displayedSize)) == nil)
         editor.startBatch([other], to: source.deletingLastPathComponent())
         try await settle()
-        precondition(editor.hasUnexportedEdits)
+        precondition(editor.hasUnexportedEdits && editor.batchReport == "1 saved")
+        editor.options = ExportOptions(jpeg: false)
+        editor.undo()
         editor.startBatch([invalid, source], to: source.deletingLastPathComponent())
         try await settle()
         precondition(!editor.hasUnexportedEdits)
+        precondition(editor.lastExport == source.deletingLastPathComponent() && editor.failedURLs == [invalid])
+        editor.retryFailed()
+        precondition(editor.showingExport && editor.exportAll && editor.outputFiles == [invalid])
+        precondition(!editor.outputIncludesReference && editor.busy == nil)
+        precondition(editor.referencePosition == "Reference not included")
+        editor.exportAll = false
+        precondition(editor.referencePosition.isEmpty)
+        editor.options = ExportOptions(scale: .custom, longEdge: 0)
+        editor.exportBatch()
+        precondition(editor.exportAll && editor.busy == nil && editor.showingExport)
+        editor.endExport()
+        precondition(!editor.exportAll && editor.outputFiles == [source, other])
+        print("OK • excluded reference does not block valid sizes. Retry targets failed files only")
         print("OK • discard confirmation, canceled and failed operations, undo and partial batch export")
         print("OK • open, 100 adjustments, comparison with and without a profile, export, undo, and reset")
     }

@@ -38,7 +38,7 @@ codesign --verify --deep --strict --all-architectures "$temp/expanded/Focale.pkg
 ln -s /Applications "$temp/volume/Applications"
 cp -X Docs/Guide.md "$temp/volume/Focale Guide.md"
 mkdir -p "$temp/volume/Images"
-cp -X Docs/Images/{original.jpg,mask.png,compare.png} "$temp/volume/Images/"
+cp -X Docs/Images/{original.jpg,mask.png,compare.png,recipes.png} "$temp/volume/Images/"
 hdiutil create -quiet -volname Focale -fs HFS+ -format UDZO -srcfolder "$temp/volume" "$temp/$name.dmg"
 if [[ -n "${FOCALE_APPLICATION_IDENTITY:-}" ]]; then
   codesign --sign "$FOCALE_APPLICATION_IDENTITY" --timestamp "$temp/$name.dmg"
@@ -59,7 +59,7 @@ for model in Depth SuperResolution; do
 done
 mkdir -p "$src/Docs/Images"
 cp -X Docs/{Guide,Testing}.md "$src/Docs/"
-cp -X Docs/Images/{editor.png,mask.png,compare.png,original.jpg,baryta.jpg,sage.jpg,open-sea.jpg} "$src/Docs/Images/"
+cp -X Docs/Images/{editor.png,mask.png,compare.png,recipes.png,original.jpg,baryta.jpg,sage.jpg,open-sea.jpg} "$src/Docs/Images/"
 (cd "$temp" && zip -qrX "$name-Sources.zip" "$name-Sources" -x '*/.DS_Store' '*/._*')
 unzip -tq "$temp/$name-Sources.zip"
 mv "$temp/$name.pkg" "$temp/$name.dmg" "$temp/$name-Sources.zip" Distribution/

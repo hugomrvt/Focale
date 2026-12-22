@@ -1,14 +1,14 @@
 import CoreImage
 import Foundation
 
-enum ExportScale: String, CaseIterable, Sendable {
+enum ExportScale: String, Codable, CaseIterable, Sendable {
     case original = "Original"
     case double = "×2"
     case quadruple = "×4"
     case custom = "Custom"
 }
 
-struct ExportOptions: Equatable, Sendable {
+struct ExportOptions: Codable, Equatable, Sendable {
     var jpeg = true
     var quality = 96.0
     var scale: ExportScale = .original
@@ -24,6 +24,17 @@ struct ExportOptions: Equatable, Sendable {
         var errorDescription: String? { rawValue }
     }
 
+    // A batch without its reference can only be sized once each source is decoded.
+    func plannedSize(for reference: CGSize?) throws -> CGSize? {
+        if let reference { return try target(for: reference) }
+        try validateLongEdge()
+        return nil
+    }
+
+    private func validateLongEdge() throws {
+        if scale == .custom && !(1...16384).contains(longEdge) { throw SizeError.invalid }
+    }
+
     func target(for cropped: CGSize) throws -> CGSize {
         let edge = max(cropped.width, cropped.height)
         guard cropped.width >= 1, cropped.height >= 1, edge.isFinite else { throw SizeError.invalid }
@@ -33,7 +44,7 @@ struct ExportOptions: Equatable, Sendable {
         case .double: factor = 2
         case .quadruple: factor = 4
         case .custom:
-            guard (1...16384).contains(longEdge) else { throw SizeError.invalid }
+            try validateLongEdge()
             factor = CGFloat(longEdge) / edge
         }
         let result = CGSize(

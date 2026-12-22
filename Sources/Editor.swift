@@ -55,6 +55,21 @@ final class Editor: ObservableObject {
     @Published private(set) var batchIndex = 0
     @Published private(set) var batchFolder: URL?
     @Published var batchReport: String?
+    @Published private(set) var lastExport: URL?
+    @Published private(set) var failedURLs: [URL] = []
+    @Published var exportAll = false
+    @Published private var chosenFiles: [URL]?
+    var outputFiles: [URL] { chosenFiles ?? batch }
+    private func referenceIndex(in files: [URL]) -> Int? {
+        guard let file else { return nil }
+        return files.firstIndex { $0.standardizedFileURL == file.standardizedFileURL }
+    }
+    var outputIncludesReference: Bool { referenceIndex(in: outputFiles) != nil }
+    var referencePosition: String {
+        guard !outputFiles.isEmpty, !showingExport || exportAll else { return "" }
+        guard let index = referenceIndex(in: outputFiles) else { return "Reference not included" }
+        return "Reference \(index + 1) · \(outputFiles.count) selected"
+    }
     @Published private var batchTask: Task<Void, Never>?
     @Published private var saveTask: Task<Void, Never>?
     @Published private(set) var exportValidationRequest = 0
@@ -67,6 +82,12 @@ final class Editor: ObservableObject {
     private var openTask: Task<Void, Never>?
     @Published private(set) var busy: String?
     @Published var inspectorVisible = true
+    private typealias WorkspaceState = (mode: Preview, inspector: Bool, zoom: Double)
+    private var maskReturn: WorkspaceState?
+    @Published private var exportReturn: WorkspaceState?
+    var showingExport: Bool { exportReturn != nil }
+    var canChangeView: Bool { engine != nil && busy == nil && !showingExport }
+    var canExport: Bool { engine != nil && busy == nil && !waitingForExport }
     @Published var peeking = false
     @Published var comparison = Comparison.original {
         didSet {
@@ -79,6 +100,7 @@ final class Editor: ObservableObject {
     @Published var showClipping = false { didSet { update() } }
     @Published var inspecting = false
     @Published var options = ExportOptions()
+    @Published var recipePreview: PortableRecipe?
     var jpeg: Bool {
         get { options.jpeg }
         set { options.jpeg = newValue }
@@ -146,9 +168,15 @@ final class Editor: ObservableObject {
     }
     @Published var saved: URL?
     private var lastExported: Adjustments?
+    @Published private(set) var projectURL: URL?
+    private var sourceDigest: Data?
+    private var savedProject: (adjustments: Adjustments, options: ExportOptions)?
     private var initialAdjustments: Adjustments { Adjustments(radial: !automatic) }
     var hasUnexportedEdits: Bool {
-        engine != nil && adjustments != initialAdjustments && adjustments != lastExported
+        if let savedProject {
+            return adjustments != savedProject.adjustments || options != savedProject.options
+        }
+        return engine != nil && adjustments != initialAdjustments && adjustments != lastExported
     }
     @Published var zoom = 1.0
     @Published var split = 0.5
@@ -164,8 +192,9 @@ final class Editor: ObservableObject {
     private var gesturePreview = GesturePreview.idle
     private var needsFinalFrame = false
     private var restoring = false
-    var canUndo: Bool { !previous.isEmpty && busy == nil && gestureStart == nil }
-    var canRedo: Bool { !next.isEmpty && busy == nil && gestureStart == nil }
+    private var historyEnabled: Bool { busy == nil && !showingExport && mode != .original && gestureStart == nil }
+    var canUndo: Bool { !previous.isEmpty && historyEnabled }
+    var canRedo: Bool { !next.isEmpty && historyEnabled }
     var undoTitle: String { previous.last.map { "Undo " + changeName(from: $0, to: adjustments) } ?? "Undo" }
     var redoTitle: String { next.last.map { "Redo " + changeName(from: adjustments, to: $0) } ?? "Redo" }
 
@@ -204,6 +233,51 @@ final class Editor: ObservableObject {
         if stagedDepth != nil || needsFinalFrame || gesturePreview == .queued { update() }
     }
 
+    func beginMask() {
+        guard canChangeView, mode != .mask else { return }
+        maskReturn = (mode, inspectorVisible, zoom)
+        inspectorVisible = true
+        showBlur = false
+        tool = .sharp
+        mode = .mask
+    }
+
+    func endMask() {
+        guard canChangeView, mode == .mask else { return }
+        tool = .select
+        if let maskReturn {
+            inspectorVisible = maskReturn.inspector
+            zoom = maskReturn.zoom
+        }
+        mode = maskReturn?.mode ?? .portrait
+        maskReturn = nil
+    }
+
+    func selectPreview(_ preview: Preview) {
+        guard canChangeView else { return }
+        if preview == .mask { return beginMask() }
+        if mode == .mask { endMask() }
+        mode = preview
+    }
+
+    func beginExport() {
+        guard canExport, !showingExport else { return }
+        exportReturn = (mode, inspectorVisible, zoom)
+        inspectorVisible = true
+        exportAll = false
+        mode = .portrait
+    }
+
+    func endExport() {
+        guard let context = exportReturn, busy == nil else { return }
+        cancelWaitingExport()
+        exportReturn = nil
+        clearOutputSelection()
+        inspectorVisible = context.inspector
+        zoom = context.zoom
+        mode = context.mode
+    }
+
     func undo() {
         guard canUndo, let state = previous.popLast() else { return }
         next.append(adjustments)
@@ -234,12 +308,87 @@ final class Editor: ObservableObject {
     }
 
     func choose() {
+        choosePhotos(recipe: nil)
+    }
+
+    private func choosePhotos(recipe: PortableRecipe?) {
         guard busy == nil else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
         panel.allowsMultipleSelection = true
+        if let recipe { panel.message = "Choose a photo to preview “\(recipe.style.name)”." }
         panel.prompt = "Open"
-        if panel.runModal() == .OK { load(panel.urls) }
+        if panel.runModal() == .OK { load(panel.urls, recipe: recipe) }
+    }
+
+    func chooseProject() {
+        guard busy == nil else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.focaleProject]
+        panel.prompt = "Open Project"
+        if panel.runModal() == .OK, let url = panel.url { load([url]) }
+    }
+
+    func saveProject() {
+        // A project stores the requested size without rendering the photo.
+        guard validateExport(.copy, size: nil), let file else {
+            cancelPendingExit()
+            return
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.focaleProject]
+        panel.nameFieldStringValue =
+            projectURL?.lastPathComponent ?? file.deletingPathExtension().lastPathComponent + ".focale"
+        panel.directoryURL = (projectURL ?? file).deletingLastPathComponent()
+        panel.title = "Save Project"
+        panel.message =
+            "Save the current photo’s edits and export settings. Keep the original photo beside the project to reopen it automatically."
+        guard panel.runModal() == .OK, let destination = panel.url else {
+            cancelPendingExit()
+            return
+        }
+        saveProject(to: destination)
+    }
+
+    func saveProject(to destination: URL) {
+        guard validateExport(.copy, size: nil), let engine, let file else {
+            cancelPendingExit()
+            return
+        }
+        endGesture()
+        let settings = adjustments
+        let currentOptions = options
+        var normalized = currentOptions
+        if normalized.scale != .custom && !(1...16384).contains(normalized.longEdge) {
+            normalized.longEdge = ExportOptions().longEdge
+        }
+        let output = normalized
+        let originals = batch + (chosenFiles ?? [])
+        let digest = sourceDigest
+        process(
+            "Saving project…",
+            work: {
+                guard let digest, (try? PhotoProject.fingerprint(file.resolvingSymlinksInPath())) == digest else {
+                    throw PhotoProject.Issue.source
+                }
+                let project = PhotoProject(source: file, digest: digest, adjustments: settings, options: output)
+                try engine.protectOriginals(at: destination, batch: originals)
+                try project.write(to: destination)
+            },
+            done: {
+                if currentOptions != output && self.options == currentOptions { self.options = output }
+                self.savedProject = (settings, output)
+                self.projectURL = destination
+                self.resumePendingExit()
+            },
+            failure: { error in
+                self.cancelPendingExit()
+                let reason =
+                    (error as? PhotoProject.Issue) == .source
+                    ? "The original photo is missing or has changed. Restore the exact original in its previous location or export a copy."
+                    : error.localizedDescription
+                self.error = "Couldn’t save \(destination.lastPathComponent).\n\(reason)"
+            })
     }
 
     // SwiftUI delivers files dropped on the Dock icon one at a time.
@@ -262,7 +411,7 @@ final class Editor: ObservableObject {
         pendingExit = nil
     }
 
-    func exportDidSucceed() {
+    private func resumePendingExit() {
         guard let resume = pendingExit else { return }
         cancelPendingExit()
         guard !hasUnexportedEdits else { return }
@@ -284,30 +433,59 @@ final class Editor: ObservableObject {
         defer { askingToLeave = false }
         let alert = NSAlert()
         alert.messageText = question
-        alert.informativeText = "Your latest edits haven’t been exported. The original photo will stay unchanged."
+        alert.informativeText =
+            projectURL == nil
+            ? "Save a project to edit later or export a finished copy. The original photo will stay unchanged."
+            : "Your project has unsaved changes. Exporting a photo does not save the editable project."
         alert.addButton(withTitle: "Keep Editing").keyEquivalent = "\u{1b}"
-        alert.addButton(withTitle: "Export a Copy…")
+        alert.addButton(withTitle: projectURL == nil ? "Export a Copy…" : "Save Project…")
         alert.addButton(withTitle: "Discard Edits").hasDestructiveAction = true
-        switch alert.runModal() {
+        if projectURL == nil { alert.addButton(withTitle: "Save Project…") }
+        let response = alert.runModal()
+        switch response {
         case .alertThirdButtonReturn:
             cancelWaitingExport()
             return true
-        case .alertSecondButtonReturn:
+        case .alertSecondButtonReturn,
+            NSApplication.ModalResponse(rawValue: NSApplication.ModalResponse.alertThirdButtonReturn.rawValue + 1):
             cancelWaitingExport()
             pendingExit = afterExport
-            export()
+            if projectURL != nil || response != .alertSecondButtonReturn { saveProject() } else { export() }
             return false
         default: return false
         }
     }
 
-    func load(_ files: [URL], confirmDiscard: (@MainActor () -> Bool)? = nil) {
+    var canUseRecipes: Bool {
+        canChangeView && (mode == .portrait || mode == .split) && !waitingForExport && recipePreview == nil
+    }
+
+    func load(
+        _ files: [URL], projectOriginal: URL? = nil, recipe: PortableRecipe? = nil,
+        confirmDiscard: (@MainActor () -> Bool)? = nil
+    ) {
         guard let last = files.last, files.allSatisfy(\.isFileURL) else {
             error = "Drop an image file from Finder."
             return
         }
-        guard busy == nil else {
+        guard busy == nil, recipePreview == nil else {
             error = "Focale is processing a photo. Try again in a moment."
+            return
+        }
+        if files.contains(where: { $0.pathExtension.lowercased() == "focalerecipe" }) {
+            guard files.count == 1, engine == nil || canUseRecipes else {
+                error = "Open one recipe at a time in Edited or Compare."
+                return
+            }
+            do {
+                let look = try PortableRecipe.read(from: last)
+                if engine == nil { choosePhotos(recipe: look) } else { recipePreview = look }
+            } catch { self.error = error.localizedDescription }
+            return
+        }
+        let project = last.pathExtension.lowercased() == "focale"
+        guard files.count == 1 || !files.contains(where: { $0.pathExtension.lowercased() == "focale" }) else {
+            error = "Open one Focale project at a time, separately from photos."
             return
         }
         cancelWaitingExport()
@@ -315,7 +493,13 @@ final class Editor: ObservableObject {
         if let confirmDiscard {
             guard !hasUnexportedEdits || confirmDiscard() else { return }
         } else {
-            guard mayLeave("Open another photo?", afterExport: { [weak self] in self?.load(files) }) else { return }
+            guard
+                mayLeave(
+                    project ? "Open another project?" : "Open another photo?",
+                    afterExport: { [weak self] in
+                        self?.load(files, projectOriginal: projectOriginal, recipe: recipe)
+                    })
+            else { return }
         }
         let id = UUID()
         openingID = id
@@ -329,16 +513,43 @@ final class Editor: ObservableObject {
         process(
             "Opening photo…",
             work: {
+                if project {
+                    let document = try PhotoProject.read(from: last)
+                    guard let original = try document.original(beside: last, selected: projectOriginal) else {
+                        throw MissingOriginal(name: document.originalName)
+                    }
+                    let photo = try PortraitEngine(url: original, onDecoded: decoded)
+                    var restored = document.adjustments
+                    if let point = restored.focusPoint {
+                        if restored.radial {
+                            restored.subjectID = try? photo.select(at: point)
+                        } else {
+                            restored.subjectID = try photo.select(at: point)
+                        }
+                    } else if !restored.radial && !photo.hasSubject {
+                        throw PhotoProject.Issue.subject
+                    }
+                    return (
+                        original, photo, photo.hasSubject, document.originalSHA256 as Data?, restored as Adjustments?,
+                        document.options as ExportOptions?
+                    )
+                }
                 // Keep loading the batch if the first file is unreadable.
                 for candidate in files.dropLast() {
                     if let photo = try? PortraitEngine(url: candidate, onDecoded: decoded) {
-                        return (candidate, photo, photo.hasSubject)
+                        return (
+                            candidate, photo, photo.hasSubject,
+                            try? PhotoProject.fingerprint(candidate.resolvingSymlinksInPath()), nil, nil
+                        )
                     }
                 }
                 let photo = try PortraitEngine(url: last, onDecoded: decoded)
-                return (last, photo, photo.hasSubject)
+                return (
+                    last, photo, photo.hasSubject, try? PhotoProject.fingerprint(last.resolvingSymlinksInPath()), nil,
+                    nil
+                )
             },
-            done: { reference, photo, automatic in
+            done: { reference, photo, automatic, digest, restored, output in
                 self.openingID = nil
                 self.loadingImage = nil
                 self.analysis?.cancel()
@@ -346,12 +557,22 @@ final class Editor: ObservableObject {
                 self.focusHint = nil
                 self.stagedDepth = nil
                 self.cancelWaitingExport()
+                self.inspectorVisible =
+                    self.maskReturn?.inspector ?? self.exportReturn?.inspector ?? self.inspectorVisible
+                self.maskReturn = nil
+                self.exportReturn = nil
+                self.clearOutputSelection()
+                self.failedURLs = []
                 self.gestureStart = nil
                 self.comparisonImage = nil
                 self.showBlur = false
                 self.showClipping = false
                 self.peeking = false
+                self.recipePreview = recipe
                 self.file = reference
+                self.sourceDigest = digest
+                self.savedProject = nil
+                self.projectURL = project ? last : nil
                 self.batch = files.count > 1 ? files : []
                 self.saved = nil
                 self.lastExported = nil
@@ -367,15 +588,34 @@ final class Editor: ObservableObject {
                 self.tool = .select
                 self.previous.removeAll()
                 self.next.removeAll()
-                self.restore(self.initialAdjustments)
+                if let restored, let output {
+                    self.restore(restored)
+                    self.options = output
+                    self.savedProject = (restored, output)
+                } else {
+                    self.restore(self.initialAdjustments)
+                }
                 self.startAnalysis(photo, url: reference)
             },
             failure: { error in
                 self.openingID = nil
                 self.loadingImage = nil
+                if let missing = error as? MissingOriginal {
+                    let panel = NSOpenPanel()
+                    panel.allowedContentTypes = [.image]
+                    panel.prompt = "Locate Original"
+                    panel.message =
+                        "Select the original photo for this project (\(missing.name)). Focale checks that its contents match."
+                    if panel.runModal() == .OK, let selected = panel.url {
+                        self.load(files, projectOriginal: selected) { true }
+                    }
+                    return
+                }
                 self.error = "Couldn’t open \(last.lastPathComponent).\n\(error.localizedDescription)"
             })
     }
+
+    private struct MissingOriginal: Error { let name: String }
 
     func retryDepth() {
         guard let file, let engine, !depthLoading, !depthAvailable, busy == nil else { return }
@@ -393,25 +633,31 @@ final class Editor: ObservableObject {
         }
     }
 
-    private func exportTarget(for size: CGSize) -> CGSize? {
-        guard busy == nil, engine != nil else {
+    private func validateExport(_ request: ExportRequest, size: CGSize?) -> Bool {
+        guard canExport else {
             cancelPendingExit()
-            return nil
+            return false
         }
-        guard let target = try? options.target(for: size) else {
-            if mode == .original || mode == .mask { mode = .portrait }
-            inspectorVisible = true
+        do {
+            _ = try options.plannedSize(for: size)
+            return true
+        } catch {
+            beginExport()
+            exportAll = request == .batch && !outputFiles.isEmpty
             exportValidationRequest += 1
             cancelPendingExit()
-            return nil
+            return false
         }
-        return target
     }
 
     private func settingsForExport(_ request: ExportRequest) -> Adjustments? {
-        guard !waitingForExport, exportTarget(for: displayedSize) != nil else { return nil }
+        let includesReference = request == .copy || outputIncludesReference
+        guard !waitingForExport, validateExport(request, size: includesReference ? displayedSize : nil) else {
+            return nil
+        }
+        endGesture()
         var settings = adjustments
-        guard settings.needsExportDepth && depthLoading else { return settings }
+        guard includesReference && settings.needsExportDepth && depthLoading else { return settings }
         let alert = NSAlert()
         alert.messageText = "Focale is still analyzing depth"
         alert.informativeText =
@@ -437,6 +683,7 @@ final class Editor: ObservableObject {
     func cancelWaitingExport() {
         guard waitingForExport else { return }
         waitingExport = nil
+        if !showingExport { clearOutputSelection() }
         cancelPendingExit()
     }
 
@@ -468,30 +715,52 @@ final class Editor: ObservableObject {
         }
     }
 
+    func chooseOutputFiles() {
+        guard canExport else { return }
+        let photos = NSOpenPanel()
+        photos.allowedContentTypes = [.image]
+        photos.allowsMultipleSelection = true
+        photos.prompt = "Use These Photos"
+        photos.message = "The look applies to all selected photos. Crop, mask and focus stay on the reference."
+        guard photos.runModal() == .OK, !photos.urls.isEmpty else { return }
+        chosenFiles = photos.urls
+        exportAll = true
+    }
+
+    func retryFailed() {
+        guard !failedURLs.isEmpty, canExport else { return }
+        beginExport()
+        chosenFiles = failedURLs
+        exportAll = true
+    }
+
+    private func clearOutputSelection() {
+        chosenFiles = nil
+        exportAll = false
+    }
+
     func exportBatch() {
-        guard let settings = settingsForExport(.batch) else { return }
-        var files = batch
-        if files.isEmpty {
-            let photos = NSOpenPanel()
-            photos.allowedContentTypes = [.image]
-            photos.allowsMultipleSelection = true
-            photos.prompt = "Use These Photos"
-            photos.message = "Look applies to all photos. Crop, mask and focus stay on the reference."
-            guard photos.runModal() == .OK, !photos.urls.isEmpty else {
-                cancelPendingExit()
-                return
-            }
-            files = photos.urls
+        guard canExport else { return }
+        if outputFiles.isEmpty { chooseOutputFiles() }
+        let files = outputFiles
+        guard !files.isEmpty else { return }
+        defer {
+            if !showingExport && !waitingForExport { clearOutputSelection() }
         }
+        guard let settings = settingsForExport(.batch) else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.prompt = "Export Here"
         let count = files.count == 1 ? "one photo" : "\(files.count) photos"
+        let scope =
+            outputIncludesReference
+            ? "Only \(file?.lastPathComponent ?? "the reference") keeps its crop, mask and focus."
+            : "Reference not included. Each photo keeps its framing and gets its own focus."
         panel.message =
-            "Export \(count) as \(jpeg ? "JPEG" : "PNG") to the selected folder. "
-            + "Look applies to all photos. Crop, mask and focus stay on the reference. Existing files will be preserved."
+            "Apply the current look to \(count) as \(jpeg ? "JPEG" : "PNG"). "
+            + scope + " Existing files will be preserved."
         guard panel.runModal() == .OK, let folder = panel.url else {
             cancelPendingExit()
             return
@@ -504,7 +773,7 @@ final class Editor: ObservableObject {
             cancelPendingExit()
             return
         }
-        guard exportTarget(for: displayedSize) != nil else { return }
+        guard validateExport(.batch, size: referenceIndex(in: files) == nil ? nil : displayedSize) else { return }
         let settings = snapshot ?? adjustments
         let skippedBlurDepth = adjustments.usesDepth && !settings.usesDepth
         let skippedFlashDepth =
@@ -531,10 +800,12 @@ final class Editor: ObservableObject {
             busy = nil
             batchTask = nil
             batchFolder = result.exported > 0 ? folder : nil
+            if result.exported > 0 { lastExport = folder }
+            failedURLs = result.failedURLs
             if skippedBlurDepth { result.fallbacks = result.exported }
             if skippedFlashDepth { result.flashFallbacks = result.exported }
             batchReport = result.report
-            if result.cancelled || !result.failures.isEmpty { cancelPendingExit() }
+            if result.cancelled || !result.failures.isEmpty { cancelPendingExit() } else { endExport() }
             if stagedDepth != nil || needsFinalFrame { update() }
         }
     }
@@ -547,8 +818,8 @@ final class Editor: ObservableObject {
     }
 
     func reset() {
-        guard engine != nil, busy == nil else { return }
-        mode = .portrait
+        guard canChangeView, mode != .original else { return }
+        selectPreview(.portrait)
         tool = .select
         adjustments = initialAdjustments
     }
@@ -558,7 +829,7 @@ final class Editor: ObservableObject {
     }
 
     func useRadialFocusHere() {
-        guard let point = focusHint, busy == nil, mode != .original, mode != .split, !peeking, !isPreparingMask
+        guard let point = focusHint, canChangeView, mode != .original, mode != .split, !peeking, !isPreparingMask
         else { return }
         focusHint = nil
         var selected = adjustments
@@ -568,7 +839,7 @@ final class Editor: ObservableObject {
     }
 
     func focus(_ point: CGPoint, onSelection: ((Bool) -> Void)? = nil) {
-        guard let engine, busy == nil, mode != .original, mode != .split, !peeking, !isPreparingMask else { return }
+        guard let engine, canChangeView, mode != .original, mode != .split, !peeking, !isPreparingMask else { return }
         if focusHint != nil { dismissFocusHint() }
         if adjustments.radial {
             adjustments.center = point
@@ -678,7 +949,7 @@ final class Editor: ObservableObject {
             if isPreparingMask {
                 isPreparingMask = false
                 image = referenceImage
-                if mode == .mask { mode = .portrait }
+                if mode == .mask { endMask() }
             }
             if result != nil {
                 stagedDepth = nil
@@ -702,6 +973,11 @@ final class Editor: ObservableObject {
         panel.directoryURL = file.deletingLastPathComponent()
         panel.title = "Export a Copy"
         panel.prompt = "Export"
+        if let size = try? options.target(for: displayedSize) {
+            panel.message =
+                "Edited copy of \(file.lastPathComponent) · \(jpeg ? "JPEG" : "PNG") · "
+                + "\(Int(size.width)) × \(Int(size.height)) px"
+        }
         guard panel.runModal() == .OK, let destination = panel.url else {
             cancelPendingExit()
             return
@@ -716,11 +992,11 @@ final class Editor: ObservableObject {
         }
         let values = snapshot ?? adjustments
         let size = values.framing.size(for: engine.size)
-        guard let target = exportTarget(for: size) else { return }
+        guard validateExport(.copy, size: size), let target = try? options.target(for: size) else { return }
         let enlarged = target.width > size.width || target.height > size.height
         let withoutDepth = adjustments.needsExportDepth && (!values.needsExportDepth || !depthAvailable)
         let output = options
-        let originals = batch
+        let originals = batch + (chosenFiles ?? []) + [projectURL].compactMap { $0 }
         saved = nil
         exportStopped = false
         busy = output.ai && enlarged ? "Upscaling photo…" : "Exporting photo…"
@@ -730,7 +1006,12 @@ final class Editor: ObservableObject {
                 busy = nil
                 saveTask = nil
                 if stagedDepth != nil || needsFinalFrame { update() }
-                if didSave { exportDidSucceed() } else { cancelPendingExit() }
+                if didSave {
+                    endExport()
+                    resumePendingExit()
+                } else {
+                    cancelPendingExit()
+                }
             }
             do {
                 try await engine.export(values, to: destination, options: output, protecting: originals)
@@ -738,6 +1019,7 @@ final class Editor: ObservableObject {
                 didSave = true
                 lastExported = values
                 savedWithoutDepth = withoutDepth
+                lastExport = destination
                 saved = destination
             } catch is CancellationError {
                 exportStopped = true

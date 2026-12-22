@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Save an editable Mac project with ⌥⌘S and reopen it with ⇧⌘O. Focale checks the original before saving and reopening. The project keeps the crop, subject, brush strokes, adjustments and export settings.
+- Explore ten recipes in Looks. Compare four previews, save a PNG contact sheet or share a recipe without the photo. Applying a recipe preserves local framing, focus and mask strokes.
+- Print has its own tab beside Focus, Looks and Develop. The camera picker adds Pocket CCD, Night Compact and Studio Digital.
+- The customizable toolbar shows the reference filename and batch position alongside Original, Edited and Compare. Open Photos, Undo and Redo remain in the menus and can be added to the toolbar.
+- The inspector adapts to the window and remembers the last tool. Choose the focus area first, then set the aperture under Background Blur. Edit Summary links directly to the current settings.
+- Browse cameras and prints with separate favorite filters and a fixed intensity slider. Reset individual Develop groups and check output dimensions beside the export loupe.
+- Refine Mask and ⌘4 start with the Sharp brush. Done restores the previous view, zoom and inspector. The comparison divider supports the keyboard.
+- Export… previews the edit and starts with one copy. Batch scope, output dimensions and excluded references are explicit. Retry Failed Only… leaves completed and skipped files alone.
+- Reveal Last Export finds the last saved file or batch folder during the session.
 - The welcome screen now uses Georgia for the Focale wordmark.
 
 ## 1.1.1 (build 9)

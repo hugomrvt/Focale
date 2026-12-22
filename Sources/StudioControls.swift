@@ -1,16 +1,51 @@
 import SwiftUI
 
+enum AdjustmentGroup: String, CaseIterable {
+    case crop = "Crop"
+    case light = "Light"
+    case color = "Color"
+    case curve = "Luminance Curve"
+    case detail = "Detail"
+    case optics = "Optics"
+    case film = "Film Effects"
+    case flash = "Flash"
+
+    // A group reset is one edit. Flash uses a relative offset from the current camera.
+    func resetting(_ current: Adjustments) -> Adjustments {
+        var next = current
+        let paths: [WritableKeyPath<Development, Double>]
+        switch self {
+        case .crop:
+            next.framing = Framing()
+            return next
+        case .curve:
+            next.development.curve = Development().curve
+            return next
+        case .light: paths = [\.exposure, \.contrast, \.highlights, \.shadows, \.whites, \.blacks]
+        case .color: paths = [\.temperature, \.tint, \.saturation, \.vibrance, \.shadowTone, \.highlightTone]
+        case .detail: paths = [\.sharpen, \.texture, \.clarity, \.noiseReduction]
+        case .optics: paths = [\.vignette, \.edgeSoftness, \.aberration]
+        case .film: paths = [\.grain, \.grainSize, \.grainStructure, \.bloom, \.halation, \.glare, \.leak]
+        case .flash: paths = [\.flash, \.flashDistance, \.flashFalloff]
+        }
+        let defaults = Development()
+        for path in paths { next.development[keyPath: path] = defaults[keyPath: path] }
+        return next
+    }
+}
+
 struct StudioControls: View {
     @ObservedObject var editor: Editor
     @Bindable var session: InspectorSession
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: 20) {
             if let image = editor.image {
                 StudioHistogram(image: image, showClipping: $editor.showClipping)
+                Divider()
             }
-            group("Crop", "crop") { framingControls }
-            group("Light", "sun.max", expanded: true) {
+            group(.crop, "crop") { framingControls }
+            group(.light, "sun.max", expanded: true) {
                 adjust("Exposure", \.exposure, -3...3, step: 0.1, unit: " EV")
                 adjust("Contrast", \.contrast)
                 adjust("Highlights", \.highlights)
@@ -18,29 +53,30 @@ struct StudioControls: View {
                 adjust("Whites", \.whites)
                 adjust("Blacks", \.blacks)
             }
-            group("Color", "paintpalette") {
+            group(.color, "paintpalette") {
                 adjust("Temperature", \.temperature)
                 adjust("Tint", \.tint)
                 adjust("Saturation", \.saturation)
                 adjust("Vibrance", \.vibrance)
-                adjust("Shadows · Cool / Warm", \.shadowTone)
-                adjust("Highlights · Cool / Warm", \.highlightTone)
+                Divider()
+                adjust("Shadow Warmth", \.shadowTone)
+                adjust("Highlight Warmth", \.highlightTone)
             }
-            group("Luminance Curve", "chart.xyaxis.line") {
+            group(.curve, "chart.xyaxis.line") {
                 StudioCurve(editor: editor, selected: $session.curveInput)
             }
-            group("Detail", "viewfinder") {
+            group(.detail, "viewfinder") {
                 adjust("Sharpness", \.sharpen, 0...100)
                 adjust("Texture", \.texture)
                 adjust("Clarity", \.clarity)
                 adjust("Noise Reduction", \.noiseReduction, 0...100)
             }
-            group("Optics", "camera.aperture") {
+            group(.optics, "camera.aperture") {
                 adjust("Vignette", \.vignette, 0...100)
                 adjust("Edge Softness", \.edgeSoftness, 0...100)
                 adjust("Chromatic Aberration", \.aberration, 0...100)
             }
-            group("Film Effects", "film") {
+            group(.film, "film") {
                 adjust("Grain", \.grain, 0...100)
                 adjust("Grain Size", \.grainSize, 0...100)
                 adjust("Grain Structure", \.grainStructure, 0...100)
@@ -50,31 +86,30 @@ struct StudioControls: View {
                 adjust("Haze", \.glare, 0...100)
                 adjust("Light Leak", \.leak, 0...100)
             }
-            group("Lighting", "bolt") {
+            group(.flash, "bolt") {
                 StudioSlider(
                     label: "Direct Flash", value: $editor.adjustments.development.flashIntensity,
                     range: 0...100, reset: editor.adjustments.development.cameraFlash, editor: editor)
                 adjust("Apparent Distance", \.flashDistance, 0...100)
                 adjust("Light Falloff", \.flashFalloff, 0...100)
-                Text("At 0%, the flash is off. Double-click the value to restore the camera’s default.")
+                Text("Set flash to 0% to turn it off. Double-click its value to restore the camera default.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
     @ViewBuilder private func group<Content: View>(
-        _ title: String, _ symbol: String, expanded: Bool = false, @ViewBuilder content: @escaping () -> Content
+        _ section: AdjustmentGroup, _ symbol: String, expanded: Bool = false,
+        @ViewBuilder content: @escaping () -> Content
     ) -> some View {
-        Divider()
-        DisclosureGroup(
+        let modified = section.resetting(editor.adjustments) != editor.adjustments
+        InspectorDisclosure(
+            title: section.rawValue, symbol: symbol,
             isExpanded: Binding(
                 get: { session.adjustmentGroups[symbol] ?? expanded },
-                set: { session.adjustmentGroups[symbol] = $0 })
-        ) {
-            VStack(spacing: 10, content: content).padding(.top, 9)
-        } label: {
-            Label(title, systemImage: symbol).font(.headline)
-        }
+                set: { session.adjustmentGroups[symbol] = $0 }),
+            reset: modified ? { editor.adjustments = section.resetting(editor.adjustments) } : nil
+        ) { content() }
     }
 
     private func adjust(
@@ -89,10 +124,11 @@ struct StudioControls: View {
     @ViewBuilder private var framingControls: some View {
         let framing = editor.adjustments.framing
         HStack {
+            Text("Aspect Ratio")
+            Spacer(minLength: 4)
             Picker("Aspect Ratio", selection: $editor.adjustments.framing.ratio) {
                 ForEach(CropRatio.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.labelsHidden()
-            Spacer()
             Button("Rotate Left", systemImage: "rotate.left") {
                 editor.adjustments.framing.turns = (framing.turns + 3) % 4
             }.help("Rotate 90° counterclockwise")
@@ -129,8 +165,6 @@ struct StudioControls: View {
                     range: -100...100, reset: 0, editor: editor)
             }
         }
-        Button("Reset Crop") { editor.adjustments.framing = Framing() }
-            .disabled(framing == Framing())
     }
 }
 
@@ -151,7 +185,7 @@ private struct StudioCurve: View {
     }
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 16) {
             GeometryReader { geo in
                 let size = geo.size
                 let points = levels.enumerated().map { index, level in
@@ -198,16 +232,13 @@ private struct StudioCurve: View {
                 )
                 .onChange(of: dragging) { _, value in if !value { editor.endGesture() } }
             }.frame(height: 124).padding(7)
-            Picker("Input Level", selection: $selected) {
-                ForEach(0...4, id: \.self) { Text("\($0 * 25)").tag($0) }
-            }.pickerStyle(.segmented).labelsHidden()
+            InspectorSegments(
+                title: "Input Level", selection: $selected, options: (0...4).map { ($0, String($0 * 25)) })
             StudioSlider(
                 label: "Output at \(selected * 25)",
                 value: Binding(
                     get: { levels[selected] }, set: { set($0, at: selected) }
                 ), range: 0...100, reset: Double(selected * 25), editor: editor)
-            Button("Reset Curve") { editor.adjustments.development.curve = Development().curve }
-                .disabled(levels == Development().curve)
         }
     }
 }
@@ -218,12 +249,12 @@ private struct StudioHistogram: View {
     @State private var bins: [Double] = []
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 14) {
             HStack {
-                Text("Histogram").font(.headline)
+                Text("Histogram").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Toggle("Clipping", isOn: $showClipping)
-                    .controlSize(.small)
+                    .toggleStyle(.switch).controlSize(.small)
                     .help("Show clipped shadows in blue and blown highlights in red")
             }
             Canvas { context, rect in
@@ -241,16 +272,24 @@ private struct StudioHistogram: View {
                 path.closeSubpath()
                 context.fill(path, with: .color(.primary.opacity(0.55)))
             }
-            .frame(height: 52)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
-            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .frame(height: 64)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
             .accessibilityLabel("Preview luminance distribution")
             if showClipping {
                 HStack {
-                    Label("Shadows", systemImage: "circle.fill").foregroundStyle(.blue)
+                    Label {
+                        Text("Shadows")
+                    } icon: {
+                        Image(systemName: "circle.fill").foregroundStyle(.blue)
+                    }
                     Spacer()
-                    Label("Highlights", systemImage: "circle.fill").foregroundStyle(.red)
-                }.font(.caption)
+                    Label {
+                        Text("Highlights")
+                    } icon: {
+                        Image(systemName: "circle.fill").foregroundStyle(.red)
+                    }
+                }.font(.callout)
             }
         }
         .task(id: ObjectIdentifier(image)) {
