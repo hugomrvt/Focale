@@ -58,9 +58,12 @@ cp -X Resources/{Focale.icns,Focale.svg,Info.plist,Depth-LICENSE.txt,SuperResolu
 for model in Depth SuperResolution; do
   ditto --norsrc "Resources/$model.mlpackage" "$src/Resources/$model.mlpackage"
 done
-mkdir -p "$src/Docs/Images"
+mkdir -p "$src/Docs/Images/Tour"
 cp -X Docs/{Guide,Testing}.md "$src/Docs/"
 cp -X Docs/Images/{editor.png,mask.png,compare.png,recipes.png,original.jpg,baryta.jpg,sage.jpg,open-sea.jpg} "$src/Docs/Images/"
+cp -X Docs/Images/Tour/{cover,filters,focus,prints}{,-still}.webp \
+    Docs/Images/Tour/{compare,detail,develop,export,focus,mask,match,print,recipes}-view.webp \
+    Docs/Images/Tour/{welcome.webp,drives.webp,ambre-80.png} "$src/Docs/Images/Tour/"
 (cd "$temp" && zip -qrX "$name-Sources.zip" "$name-Sources" -x '*/.DS_Store' '*/._*')
 unzip -tq "$temp/$name-Sources.zip"
 mv "$temp/$name.pkg" "$temp/$name.dmg" "$temp/$name-Sources.zip" Distribution/

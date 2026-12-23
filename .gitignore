@@ -32,3 +32,5 @@ __pycache__/
 *.html
 !/Docs/Images/*.jpg
 !/Docs/Images/*.png
+!/Docs/Images/Tour/*.webp
+!/Docs/Images/Tour/ambre-80.png

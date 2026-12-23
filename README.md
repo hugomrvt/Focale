@@ -1,75 +1,180 @@
-# Focale
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="Docs/Images/Tour/cover-still.webp">
+  <img src="Docs/Images/Tour/cover.webp" width="100%" alt="Focale — A creative darkroom for Mac. An alpine portrait moves between the warm Ambre and monochrome Encre filters.">
+</picture>
 
-**Make your photos feel like photographs.**
+<h1 align="center">Make your photos feel like photographs.</h1>
 
-Focale is a free, open-source creative darkroom for Mac. Choose where the focus falls, explore film-inspired colors and finish with textured prints and frames. Editing, depth estimation and upscaling run on your Mac.
+<p align="center">
+  Focale is a free, open-source photo editor for Mac.<br>
+  Choose what stays sharp, explore film colors and finish with a textured print.
+</p>
 
-No Focale account. No subscription. On-device editing.
+<p align="center">
+  <strong><a href="https://github.com/hugomrvt/Focale/releases/download/v1.2.0/Focale-1.2.0.dmg">Download for Mac</a></strong> &nbsp;·&nbsp;
+  <a href="https://focale.mrvt.app/#workspace">Web demo</a> &nbsp;·&nbsp;
+  <a href="Docs/Guide.md">Guide</a>
+</p>
 
-**macOS 14+ · Apple silicon and Intel · Swift 6 · MIT**
+<p align="center">macOS 14+ &nbsp;·&nbsp; Apple silicon and Intel<br>No account. No subscription. No photo uploads.</p>
 
-[Download Focale for Mac](https://github.com/hugomrvt/Focale/releases/latest) · [Try the web demo](https://focale.mrvt.app/) · [Get help](https://focale.mrvt.app/help/)
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="Docs/Images/Tour/filters-still.webp">
+    <img src="Docs/Images/Tour/filters.webp" width="100%" alt="The Mac editor previews Ambre, Neon, Brume, Encre and Cacao at 80% on the same harbor portrait, with focus held at ƒ/2.8.">
+  </picture>
+</p>
 
-[Build from source](#build-from-source) · [Editing guide](Docs/Guide.md) · [Tests](Docs/Testing.md) · [Changelog](CHANGELOG.md)
+<p align="center">
+  <a href="#install-on-mac">Install</a> &nbsp; · &nbsp;
+  <a href="#focus">Focus</a> &nbsp; · &nbsp;
+  <a href="#looks">Looks</a> &nbsp; · &nbsp;
+  <a href="#develop">Develop</a> &nbsp; · &nbsp;
+  <a href="#print">Print</a> &nbsp; · &nbsp;
+  <a href="#export">Export</a> &nbsp; · &nbsp;
+  <a href="#build-from-source">Build from source</a>
+</p>
 
-![Focale in dark mode showing a harbor portrait with the Sage print, a negative frame and a grid of print previews](Docs/Images/editor.png)
+## Install on Mac
 
-## One scene, three prints
+**[Focale 1.2.0](https://github.com/hugomrvt/Focale/releases/tag/v1.2.0)** brings Apple Photos import, pinned cloud folders, 63 filters and Match to the Mac. Both downloads contain the same universal app, signed with Developer ID and notarized by Apple.
 
-Each print below starts from the same photo. The three edits share the default portrait settings at ƒ/2.8. The original shows the harbor in focus. Compare the ferry, the highlights on the water and the edges of the jacket.
+- **[Disk image (.dmg)](https://github.com/hugomrvt/Focale/releases/download/v1.2.0/Focale-1.2.0.dmg)** — Open it and drag Focale to Applications.
+- **[Installer (.pkg)](https://github.com/hugomrvt/Focale/releases/download/v1.2.0/Focale-1.2.0.pkg)** — Open it and follow the steps in macOS Installer.
 
-| Original | Baryta |
-| --- | --- |
-| ![Unedited portrait with a sharply detailed ferry and harbor](Docs/Images/original.jpg) | ![Warm monochrome print with soft blacks and an ivory border](Docs/Images/baryta.jpg) |
-| **Sage** | **Open Sea** |
-| ![Muted green print with a textured surface and dark negative edges](Docs/Images/sage.jpg) | ![Turquoise shadows and rounded slide frame around the portrait](Docs/Images/open-sea.jpg) |
+Already installed? Choose **Focale → Check for Updates…**. If you’re still editing when the download finishes, choose **Restart Later**, save your work and select **Focale → Restart to Finish Updating…**. If your version has no update command, install either download above.
 
-The demonstration portrait is synthetic. Focale produced the three edits and the editor preview. [Download the sample](Docs/Images/original.jpg) to try the controls.
+[Checksums](https://github.com/hugomrvt/Focale/releases/download/v1.2.0/SHA256-1.2.0.txt) · [Latest release](https://github.com/hugomrvt/Focale/releases/latest) · [Changelog](CHANGELOG.md) · [Help](https://focale.mrvt.app/help/)
 
-## New in 1.2.0
+### Bring one photo
 
-On Mac, choose **Import from Photos…** (⌥⌘O) to pick one photo or a batch from Apple Photos. Use **Open Files…** (⌘O) to work directly from a folder. In [Cloud Drives](Docs/Guide.md#open-photos-and-cloud-files), pin a folder in iCloud Drive, Dropbox, Box, Google Drive or OneDrive for quick access.
+Drag a JPEG, HEIC, PNG or TIFF into the window. To follow along, save the [harbor portrait](Docs/Images/original.jpg) to your Mac, then press **⌘O** in Focale and choose the file.
 
-Open **Looks → Filters** and explore six collections on your photo. Compare Ambre with Neon, then try the grain in Silver 800 or the paper in Cotton Rag. The slider changes the strength of the selected filter. Click the heart to keep it in Favorites on this Mac.
+<p align="center">
+  <img src="Docs/Images/Tour/welcome.webp" width="60%" alt="Focale’s welcome screen offers Photos, files, cloud drives and saved projects.">
+  <img src="Docs/Images/Tour/drives.webp" width="37%" alt="Cloud Drives lets you browse once or pin a folder from Finder.">
+</p>
 
-Have a filtered copy of a photo? Open the original, choose **Match…** and select the copy. Focale compares both images locally against 63 filters. [Review the suggestion](Docs/Guide.md#find-a-filter) before applying it.
+**Import from Photos…** (⌥⌘O) lets you select one photo or a batch from Apple Photos. Choose where to keep the copies. Your library stays unchanged.
 
-## One photo, four looks
+**Cloud Drives…** (⇧⌥⌘O) lets you browse folders available in Finder. Pin a folder from iCloud Drive, Dropbox, Box, Google Drive or OneDrive. [Set up a drive](Docs/Guide.md#open-photos-and-cloud-files) with its provider first.
 
-Open **Looks → Recipes**. Compare your current edit with Mediterranean 94, Tokyo After Dark or Paris in November. Pick any of ten recipes, change the film or paper and save your own version.
+## Focus
 
-![Four previews of a harbor portrait with different cameras, films and print finishes](Docs/Images/recipes.png)
+Watch the ferry behind the portrait. As the aperture opens from ƒ/16 to ƒ/2.8, the windows soften while the eyes stay sharp.
 
-| To keep | Choose | What you get |
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="Docs/Images/Tour/focus-still.webp">
+    <img src="Docs/Images/Tour/focus.webp" width="100%" alt="The harbor falls out of focus behind the subject as Focale opens the aperture, then returns to the original view.">
+  </picture>
+</p>
+
+Click the person to set focus or drag a **Radial** area where you want it. Focale uses embedded depth when available and can estimate it on your Mac. Try **Natural**, **Velvet** or **Ring** on the lights along the pier.
+
+<p align="center">
+  <img src="Docs/Images/Tour/focus-view.webp" width="49%" alt="Focus inspector showing the aperture scale at ƒ/2.8.">
+  <img src="Docs/Images/Tour/mask-view.webp" width="49%" alt="Refine Mask highlights the sharp area in blue, tracing the subject’s hair and jacket.">
+</p>
+
+Press **⌘4** to [refine the mask](Docs/Guide.md#set-the-focus). Paint with **Sharp** to recover a strand of hair. Hold **⌥** as you start a stroke to switch brushes for that stroke.
+
+## Looks
+
+Choose **Looks → Filters** to see your own photo across six collections. Try **Ambre** for warm skin, **Neon** for cool shadows or **Encre** for deep black and white. Drag the strength slider and click the heart to keep a favorite.
+
+For a different starting point, choose one of [16 camera and film pairings](Docs/Guide.md#select-a-camera-and-film). Swap among six film stocks while keeping the camera, or try one of three digital profiles. Start with **Pocket CCD** and set the film to **Neutral**.
+
+### Find a look you already love
+
+With the original open, choose **Looks → Filters → Match…** and select an edited copy. Focale compares both images on your Mac, then suggests a filter and strength. You see the result before applying it.
+
+<p align="center">
+  <img src="Docs/Images/Tour/match-view.webp" width="440" alt="Match compares the edited copy with a preview and suggests Ambre at 80%.">
+</p>
+
+**Try the example.** Save the [original](Docs/Images/original.jpg) and [edited copy](Docs/Images/Tour/ambre-80.png). The copy uses only Ambre at 80%. Match recovered that setting here. For your own images, keep the same crop and orientation. Complex edits may have [no close match](Docs/Guide.md#find-a-filter).
+
+### Compare four directions
+
+Open **Looks → Recipes**. Put your current edit beside three of the ten included recipes. Notice how the light on the water changes between Mediterranean 94 and Tokyo After Dark.
+
+<p align="center">
+  <img src="Docs/Images/Tour/recipes-view.webp" width="720" alt="Compare Recipes shows Mediterranean 94, the current edit, Tokyo After Dark and Paris in November in a grid.">
+</p>
+
+Choose **Apply Recipe** to keep your framing, focus point and brush strokes. Choose **Save Contact Sheet…** for a labeled PNG of all four previews. You can also [try the recipes in your browser](https://focale.mrvt.app/#recipes).
+
+## Develop
+
+Straighten the horizon, adjust the crop and check the histogram. Use **Light** to recover highlights, then shape the midtones with the five-point luminance curve. Finish with grain, bloom, halation or direct flash.
+
+<p align="center">
+  <img src="Docs/Images/Tour/develop-view.webp" width="49%" alt="The Develop inspector shows the histogram, light controls and a warm portrait edit.">
+  <img src="Docs/Images/Tour/compare-view.webp" width="49%" alt="A movable divider compares the original harbor portrait with the edited result.">
+</p>
+
+Press **⌘3** and drag the divider. Choose **No Filter** or **No Print** to judge one change at a time. Hold **Space** with the photo focused for a quick look at the original. [More comparison options](Docs/Guide.md#compare-the-result)
+
+## Print
+
+See what one finish does to two very different subjects. **Sage** softens the greens and adds paper fibers. **Baryta** turns the snow and skin tones into warm grays. **Sunday** leaves room below the image. **Open Sea** puts both scenes inside a rounded slide.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="Docs/Images/Tour/prints-still.webp">
+    <img src="Docs/Images/Tour/prints.webp" width="100%" alt="An alpine valley and a portrait shown together as Sage, Baryta, Sunday and Open Sea prints, each with its own frame.">
+  </picture>
+</p>
+
+Choose from [eight print finishes](Docs/Guide.md#choose-a-print) and five frames. Open **Frame & Texture** to adjust the paper, dust and scratches. Lower **Print Color** to keep the texture over your existing grade.
+
+<details>
+<summary><strong>See the Print inspector and three full-size portrait samples</strong></summary>
+
+![The Print inspector with Sage selected and eight previews of the same photo.](Docs/Images/Tour/print-view.webp)
+
+[Original](Docs/Images/original.jpg) · [Baryta](Docs/Images/baryta.jpg) · [Sage](Docs/Images/sage.jpg) · [Open Sea](Docs/Images/open-sea.jpg)
+
+</details>
+
+## Export
+
+Check hair, eyes and lettering in the **100% Loupe**. Choose **Faithful** for Lanczos resizing with adjustable sharpening. **On-Device AI** can reconstruct detail at 2× or 4×, but it can also change faces and text.
+
+<p align="center">
+  <img src="Docs/Images/Tour/detail-view.webp" width="720" alt="The 100% Loupe compares the original face and hair with the edited version at a 2× output size.">
+</p>
+
+Export a JPEG or PNG at the original size, at 2× or 4×, or with a custom long edge. Use PNG to preserve transparency. Enlargements are limited to 64 megapixels and 16,384 pixels per side. For a batch, Focale analyzes each photo separately and lets you retry failed exports.
+
+<details>
+<summary><strong>See the export settings</strong></summary>
+
+![The export panel shows the file format, output size and enlargement method.](Docs/Images/Tour/export-view.webp)
+
+</details>
+
+| I want to… | Choose | What you keep |
 | --- | --- | --- |
-| An editable Mac project | Save Project… (⌥⌘S) | A `.focale` file with adjustments, mask strokes, crop, export options and a reference to the original. Keep both files together. |
-| A look for another photo | Save Recipe… | A `.focalerecipe` file with color, optics, print and portrait settings. The photo, path, focus point, crop and mask stay private. |
-| Four labeled previews | Save Contact Sheet… | One PNG containing your photo in four looks. |
-| A finished photo | Export a Copy… (⌘S) | A full render at your chosen size. |
+| Finish one photo | **Export a Copy…** ⌘S | A rendered image. Your original stays intact. |
+| Edit it again later | **Save Project…** ⌥⌘S | A `.focale` file with the edits, mask, crop and export settings. Keep the original with it. |
+| Share the look | **Save Recipe…** | A `.focalerecipe` file without the photo, source path, crop, focus point or mask. |
+| Finish a set | **Export Batch…** ⇧⌘S | A folder of edited copies. The reference photo’s crop and mask stay with that photo. |
 
-## Try your first edit
+**⌘S exports a copy.** To resume your edit, save a project separately. [Project compatibility](Docs/Guide.md#save-an-editable-project) · [Sharing recipes](Docs/Guide.md#compare-and-share-recipes) · [Export shortcuts](Docs/Guide.md#export-and-reuse)
 
-1. Drag a JPEG, HEIC, PNG or TIFF into Focale. The app detects a subject and looks for embedded depth. If needed, it estimates depth locally.
-2. In **Focus**, click the subject or drag a **Radial** focus area. **Background Blur** starts at ƒ/2.8. Try ƒ/5.6 and compare the ferry. Use **Refine Mask** to brush back fine detail. Choose **Done** to return.
-3. In **Looks → Cameras**, try **Velvet 400**. Adjust the intensity below the previews or choose **Camera & Film** to change the film. In **Print**, try **Sage** and adjust its frame under **Frame & Texture**.
-4. Open **Edit Summary** to review your settings or jump to a tool. Press **⌘3** and drag the divider. Select **No Print** to judge the finish while keeping the camera, film and portrait settings.
-5. Choose **Export…** to inspect details with **100% Loupe** and confirm the output size. Select **This Photo** for a copy or explicitly select the batch. **⌘S** always saves one edited copy. Save a project before closing if you want to resume editing.
+## Privacy
 
-## Inside the editor
+The Mac app works offline with local files. Focale has no accounts, advertising or analytics. Subject detection, depth estimation, filter matching and upscaling run on your Mac. Focale never uploads your photos.
 
-| Workspace | Controls |
-| --- | --- |
-| Focus | Subject or radial focus, depth progression, three bokeh styles, background adjustments and two mask brushes |
-| Looks | 63 filters, local filter matching, ten shareable recipes, 16 camera and film combinations, three additional digital camera profiles, six film stocks, favorites and saved styles |
-| Print | Eight paper and color finishes, five frames, grain, motion, dust, scratches and adjustable light effects |
-| Develop | Histogram, clipping warnings, light and color, five-point luminance curve, crop, detail, optics, film grain, light leaks and direct flash |
-| Export | JPEG or transparent PNG, original size, custom long edge, 2× and 4× upscaling, a detail loupe and batch export |
-
-**Faithful** uses Lanczos resampling and adjustable sharpening. **On-Device AI** reconstructs detail with Real-ESRGAN and can alter lettering or faces. Check the loupe before exporting. Enlargements are limited to 64 megapixels and 16,384 pixels per side. AI enlargement is limited to 4×.
+Favorites, saved styles and pinned folder bookmarks stay on this Mac. A provider can download or sync files in its folders. Manual update checks contact GitHub without sending photos or edits. [Privacy policy](https://focale.mrvt.app/privacy/)
 
 ## Build from source
 
-Use a Mac with full Xcode, a Swift 6 toolchain and the macOS SDK. Select Xcode in **Settings → Locations → Command Line Tools**. Open Terminal in the repository root and run the following commands.
+Use a Mac with full Xcode, Swift 6 and the macOS SDK. Select Xcode under **Settings → Locations → Command Line Tools**.
+
+**The build replaces an existing local build of Focale.app.** Move any copy you want to keep out of the repository folder first. Then run these commands from the repository root.
 
 ```sh
 ./test.command
@@ -77,37 +182,37 @@ Use a Mac with full Xcode, a Swift 6 toolchain and the macOS SDK. Select Xcode i
 open ./Focale.app
 ```
 
-The first build downloads [Sparkle 2.11.0](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.0) and checks its SHA-256 digest. The build compiles both bundled Core ML models, produces a universal app and verifies its local signature. Editing requires no network, account or Python runtime. If you have an earlier copy of Focale in this folder, move it elsewhere first to keep it. The build replaces recognized local builds after verifying the bundle.
+The first build downloads [Sparkle 2.11.0](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.0) and verifies its SHA-256 digest. The build compiles both Core ML models, produces a universal app and verifies its local signature.
 
-Run `./package.command` to test and create a DMG, PKG, source archive and SHA-256 manifest in `Distribution/`. Check the files from that directory with `shasum -a 256 -c SHA256-1.2.0.txt`. By default, the app uses ad hoc signing and the PKG is unsigned. See [release checks](Docs/Testing.md#packaging) for Developer ID distribution.
+<details>
+<summary><strong>Package a local build</strong></summary>
 
-## Updating Focale
+Run `./package.command` to test and create a DMG, PKG, source archive and SHA-256 manifest in `Distribution/`. The default local build uses an ad hoc app signature and an unsigned PKG. See [testing and distribution](Docs/Testing.md#packaging) for Developer ID signing.
 
-If you have 1.1.0, install the [latest release](https://github.com/hugomrvt/Focale/releases/latest) manually once. Open the DMG and drag Focale to Applications, or use the PKG installer. For later releases, choose **Focale → Check for Updates…**. The command checks the signed feed on GitHub Releases. You decide whether to download, install and relaunch. If an update is ready while you are editing, choose **Restart Later**, export your work and use **Focale → Restart to Finish Updating…**.
+</details>
 
-## How it works
+<details>
+<summary><strong>Explore the rendering pipeline</strong></summary>
 
-The same image pipeline serves the preview, loupe and export. The preview uses a smaller image during interaction. Export starts from the full-resolution source.
+The preview, loupe and export share a rendering pipeline. Interaction uses a smaller preview. Export starts from the full-resolution original.
 
-- [PhotoProject](Sources/PhotoProject.swift) checks the source filename and SHA-256 digest when reopening a project. [PortableRecipe](Sources/PortableRecipe.swift) carries reusable settings between compatible editors.
-- [PortraitEngine](Sources/PortraitEngine.swift) coordinates Vision selection, [depth](Sources/DepthMap.swift), [progressive blur](Sources/ProgressiveBlur.swift) and rendering.
-- [FilterBrowser](Sources/FilterBrowser.swift) uses the [catalog](Resources/Filters/Catalog.json) and [renderer](Sources/FilterPreset.swift) to preview each filter on the current photo. Each filter lists the steps in rendering order. A recipe stores the filter ID and strength. Favorites stay local.
-- [Development](Sources/Development.swift) combines [camera and film responses](Sources/PhotoProfiles.swift), [print color](Sources/PrintLook.swift), [textures](Sources/PrintTextures.swift) and [frames](Sources/PrintFrame.swift).
-- [SuperResolution](Sources/SuperResolution.swift) processes overlapping tiles. [BatchExport](Sources/BatchExport.swift) prepares each photo separately and numbers duplicate output names.
+- [PortraitEngine](Sources/PortraitEngine.swift) coordinates subject selection, [depth](Sources/DepthMap.swift) and [progressive blur](Sources/ProgressiveBlur.swift).
+- [FilterBrowser](Sources/FilterBrowser.swift) previews the [catalog](Resources/Filters/Catalog.json). The [filter renderer](Sources/FilterPreset.swift) runs each preset’s steps in order.
+- [Development](Sources/Development.swift) combines [camera and film](Sources/PhotoProfiles.swift), [print color](Sources/PrintLook.swift), [textures](Sources/PrintTextures.swift) and [frames](Sources/PrintFrame.swift).
+- [PhotoProject](Sources/PhotoProject.swift) checks the source filename and SHA-256 digest. [PortableRecipe](Sources/PortableRecipe.swift) carries reusable settings.
+- [SuperResolution](Sources/SuperResolution.swift) processes overlapping tiles. [BatchExport](Sources/BatchExport.swift) prepares each photo separately and numbers duplicate names.
 
-Focale does not upload photos or collect analytics. The app stores saved styles, favorites, pinned folder names and bookmarks, the last editing tab and the secret look unlock in local preferences. The system handles authentication to storage providers. Manual update requests go to GitHub without photos or editing data. Your provider may download online-only files and sync copies, projects, recipes or exports you save in its folders.
+</details>
 
 ## Feedback and license
 
-Hugo Mourlevat maintains Focale. See [Contributing](CONTRIBUTING.md) for issue reports and the change review process.
+[Hugo Mourlevat](https://github.com/hugomrvt) maintains Focale. [Report an issue](https://github.com/hugomrvt/Focale/issues/new/choose) with a reproducible example. See [Contributing](CONTRIBUTING.md) for the review process.
 
-The Essentials collection includes six original experimental 33³ color lookup tables in [Resources/Filters](Resources/Filters). Ambre, Argent, Brume, Cacao, Encre and Neon are creative interpretations.
+Focale for macOS is available under the [MIT License](LICENSE). The [iPhone and iPad beta](https://testflight.apple.com/join/XCkRySa4) is proprietary. The browser demo approximates the native editor. [Sparkle](https://github.com/sparkle-project/Sparkle/blob/2.11.0/LICENSE) and the bundled models have separate licenses.
 
-Only Focale for macOS is open source, under the [MIT License](LICENSE). The iPhone and iPad app is proprietary. The update framework ships with its [Sparkle license](https://github.com/sparkle-project/Sparkle/blob/2.11.0/LICENSE) in the app’s Resources directory. The bundled models have separate terms.
-
-| Model | Purpose | Notice |
+| Model | Purpose | License |
 | --- | --- | --- |
-| [Depth Anything V2 Small](https://github.com/DepthAnything/Depth-Anything-V2) | Monocular depth estimation, Core ML package distributed by Apple | [Apache 2.0](Resources/Depth-LICENSE.txt) |
-| [Real-ESRGAN General x4v3](https://github.com/xinntao/Real-ESRGAN/tree/v0.2.5.0) | Local upscaling, converted with the [included script](Tools/convert_super_resolution.py) | [BSD 3-Clause](Resources/SuperResolution-LICENSE.txt) |
+| [Depth Anything V2 Small](https://github.com/DepthAnything/Depth-Anything-V2) | Depth estimation with Apple’s Core ML package | [Apache 2.0](Resources/Depth-LICENSE.txt) |
+| [Real-ESRGAN General x4v3](https://github.com/xinntao/Real-ESRGAN/tree/v0.2.5.0) | Local upscaling | [BSD 3-Clause](Resources/SuperResolution-LICENSE.txt) |
 
-Camera and film names describe the inspiration for Focale’s interpretations. The presets are independent of the manufacturers.
+The sample scenes are synthetic. Focale rendered the edits. The [six original 33³ lookup tables](Resources/Filters), camera profiles and films are creative interpretations independent of the manufacturers.
